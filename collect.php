@@ -28,8 +28,14 @@ if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
 
 try {
     ensure_schema();
-    $mu  = cfg('myuplink');
-    $api = new MyUplink($mu['client_id'], $mu['client_secret'], $mu['sprog'] ?? 'da-DK');
+    $mu     = cfg('myuplink') ?? [];
+    $tokens = cfg('Tokens') ?? [];
+    $clientId     = (string)($tokens['myuplinkIdentifier'] ?? '') ?: (string)($mu['client_id'] ?? '');
+    $clientSecret = (string)($tokens['myuplinkSecret'] ?? '') ?: (string)($mu['client_secret'] ?? '');
+    if ($clientId === '' || $clientSecret === '') {
+        throw new RuntimeException("myUplink-nøgler mangler: udfyld 'Tokens' => ['myuplinkIdentifier', 'myuplinkSecret'] i config.php");
+    }
+    $api = new MyUplink($clientId, $clientSecret, $mu['sprog'] ?? 'da-DK');
     $now = time();
 
     // --- Find system og enhed (caches i Meta) ---

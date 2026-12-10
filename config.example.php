@@ -29,9 +29,13 @@ return [
 
     // myUplink: opret en gratis app på https://dev.myuplink.com
     // (Callback URL kan være hvad som helst, fx https://localhost)
+    'Tokens' => [
+        'myuplinkIdentifier' => '',   // Client Identifier
+        'myuplinkSecret'     => '',   // Client Secret
+    ],
+
+    // Valgfrie myUplink-indstillinger
     'myuplink' => [
-        'client_id'     => 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
-        'client_secret' => 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
         'device_id'     => '',   // tom = find automatisk (første enhed på kontoen)
         'sprog'         => 'da-DK', // sprog på parameternavne fra myUplink
     ],
