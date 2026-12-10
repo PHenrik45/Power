@@ -1,0 +1,64 @@
+<?php
+// config.php – læses af index.php, api.php og collect.php
+// Kopiér denne fil til config.php på webhotellet og udfyld værdierne.
+return [
+    'db' => [
+        'host'     => '127.0.0.1',
+        'user'     => 'user',
+        'password' => 'password',
+        'database' => 'db',
+        'charset'  => 'utf8mb4',
+    ],
+
+    'mail' => [
+        'aktiv' => true,
+        'til'   => 'info@maybe.dk',       // flere: 'a@x.dk, b@y.dk'
+        'fra'   => 'template@maybe.dk',   // bør være en adresse på jeres eget domæne
+        'emne'  => 'Varmepumpe: alarm',
+    ],
+
+    // Synonym (bruges i koden) => faktisk tabelnavn i databasen.
+    // Tabellerne oprettes automatisk første gang collect.php kører.
+    'tables' => [
+        'Points'   => 'vp_points',    // seneste værdi for hvert parameter
+        'Readings' => 'vp_readings',  // rå målinger (ryddes efter 'raa_dage')
+        'Hourly'   => 'vp_hourly',    // timegennemsnit (gemmes permanent)
+        'Alarms'   => 'vp_alarms',    // alarmer fra myUplink
+        'Meta'     => 'vp_meta',      // token, device-id m.m.
+    ],
+
+    // myUplink: opret en gratis app på https://dev.myuplink.com
+    // (Callback URL kan være hvad som helst, fx https://localhost)
+    'Tokens' => [
+        'myuplinkIdentifier' => '',   // Client Identifier
+        'myuplinkSecret'     => '',   // Client Secret
+    ],
+
+    // Valgfrie myUplink-indstillinger
+    'myuplink' => [
+        'device_id'     => '',   // tom = find automatisk (første enhed på kontoen)
+        'sprog'         => 'da-DK', // sprog på parameternavne fra myUplink
+    ],
+
+    // Nøgle til at kalde collect.php via URL: collect.php?key=...
+    'cron_key' => 'skift-mig-til-en-lang-tilfaeldig-streng',
+
+    // Hvor mange dage rå målinger gemmes (timegennemsnit gemmes altid)
+    'raa_dage' => 35,
+
+    // Valgfri adgangsbeskyttelse af siden (tom bruger = ingen beskyttelse)
+    'adgang' => [
+        'bruger' => '',
+        'kode'   => '',
+    ],
+
+    // Valgfrit: bestem selv hvilke parametre der vises i hver sektion.
+    // Find parameter-id'erne under "Alle parametre" på siden.
+    // Udelades en sektion, vælges parametre automatisk ud fra navn/enhed.
+    'visning' => [
+        // 'temperaturer' => [40004, 40008, 40012, 40013, 40033],
+        // 'energi'       => [41778, 43084],
+        // 'drift'        => [43416, 43420],
+        // 'ventilation'  => [40025, 40026],
+    ],
+];
