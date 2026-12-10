@@ -1,0 +1,195 @@
+<?php
+/**
+ * Henter data fra myUplink og gemmer i databasen.
+ * Kør hvert 5.–10. minut, enten som cron på webhotellet:
+ *     php /sti/til/public_html/Web/Power/collect.php
+ * eller via URL (fx fra en ekstern cron-tjeneste):
+ *     https://.../Power/collect.php?key=<cron_key>
+ */
+declare(strict_types=1);
+require __DIR__ . '/lib/bootstrap.php';
+require __DIR__ . '/lib/MyUplink.php';
+
+$cli = PHP_SAPI === 'cli';
+if (!$cli) {
+    header('Content-Type: text/plain; charset=utf-8');
+    $key = (string)cfg('cron_key');
+    if ($key === '' || !hash_equals($key, (string)($_GET['key'] ?? ''))) {
+        http_response_code(403);
+        exit("Forkert nøgle\n");
+    }
+}
+
+// Undgå at to kørsler overlapper
+$lock = fopen(sys_get_temp_dir() . '/vp_collect_' . md5(__DIR__) . '.lock', 'c');
+if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
+    exit("Kører allerede\n");
+}
+
+try {
+    ensure_schema();
+    $mu  = cfg('myuplink');
+    $api = new MyUplink($mu['client_id'], $mu['client_secret'], $mu['sprog'] ?? 'da-DK');
+    $now = time();
+
+    // --- Find system og enhed (caches i Meta) ---
+    $deviceId = (string)($mu['device_id'] ?? '') ?: (string)meta_get('device_id');
+    $systemId = (string)meta_get('system_id');
+    if ($deviceId === '' || $systemId === '') {
+        $systems = $api->systems()['systems'] ?? [];
+        foreach ($systems as $s) {
+            foreach ($s['devices'] ?? [] as $d) {
+                if ($deviceId === '' || $deviceId === (string)$d['id']) {
+                    $deviceId = (string)$d['id'];
+                    $systemId = (string)$s['systemId'];
+                    meta_set('device_name', (string)($d['product']['name'] ?? $s['name'] ?? ''));
+                    break 2;
+                }
+            }
+        }
+        if ($deviceId === '') {
+            throw new RuntimeException('Ingen enheder fundet på myUplink-kontoen');
+        }
+        meta_set('device_id', $deviceId);
+        meta_set('system_id', $systemId);
+    }
+
+    // --- Parametre ---
+    $points = $api->points($deviceId);
+    $pdo = db();
+    $last = [];
+    foreach ($pdo->query('SELECT parameter_id, value FROM ' . t('Points')) as $r) {
+        $last[(int)$r['parameter_id']] = $r['value'];
+    }
+
+    $upPoint = $pdo->prepare('INSERT INTO ' . t('Points') . '
+        (parameter_id, name, category, unit, writable, value, str_val, enum_values, ts, updated)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE name=VALUES(name), category=VALUES(category), unit=VALUES(unit),
+            writable=VALUES(writable), value=VALUES(value), str_val=VALUES(str_val),
+            enum_values=VALUES(enum_values), ts=VALUES(ts), updated=VALUES(updated)');
+    $insReading = $pdo->prepare('INSERT IGNORE INTO ' . t('Readings') . ' (parameter_id, ts, value) VALUES (?, ?, ?)');
+
+    $pdo->beginTransaction();
+    $n = 0;
+    foreach ($points as $p) {
+        $id = (int)($p['parameterId'] ?? 0);
+        if ($id === 0) {
+            continue;
+        }
+        $value    = is_numeric($p['value'] ?? null) ? (float)$p['value'] : null;
+        $ts       = !empty($p['timestamp']) ? (strtotime($p['timestamp']) ?: $now) : $now;
+        $writable = !empty($p['writable']);
+        $enums    = !empty($p['enumValues']) ? json_encode($p['enumValues'], JSON_UNESCAPED_UNICODE) : null;
+
+        $upPoint->execute([
+            $id,
+            mb_substr(trim((string)($p['parameterName'] ?? (string)$id)), 0, 255),
+            mb_substr((string)($p['category'] ?? ''), 0, 255),
+            mb_substr((string)($p['parameterUnit'] ?? ''), 0, 32),
+            $writable ? 1 : 0,
+            $value,
+            isset($p['strVal']) ? mb_substr((string)$p['strVal'], 0, 255) : null,
+            $enums,
+            $ts,
+            $now,
+        ]);
+
+        // Historik: målinger gemmes hver gang, indstillinger kun når de ændres
+        if ($value !== null) {
+            $changed = !array_key_exists($id, $last) || (string)$last[$id] !== (string)$value;
+            if (!$writable || $changed) {
+                $insReading->execute([$id, $now, $value]);
+            }
+        }
+        $n++;
+    }
+    $pdo->commit();
+    meta_set('last_collect', (string)$now);
+
+    // --- Timegennemsnit for de seneste 3 timer ---
+    $from = intdiv($now, 3600) * 3600 - 2 * 3600;
+    $pdo->prepare('INSERT INTO ' . t('Hourly') . ' (parameter_id, hour_ts, avg_value, min_value, max_value, n)
+        SELECT parameter_id, ts - MOD(ts, 3600) AS h, AVG(value), MIN(value), MAX(value), COUNT(*)
+        FROM ' . t('Readings') . ' WHERE ts >= ?
+        GROUP BY parameter_id, h
+        ON DUPLICATE KEY UPDATE avg_value=VALUES(avg_value), min_value=VALUES(min_value),
+            max_value=VALUES(max_value), n=VALUES(n)')->execute([$from]);
+
+    // --- Oprydning af rå data (højst én gang i døgnet) ---
+    if ((int)meta_get('last_cleanup') < $now - 86400) {
+        $days = max(2, (int)(cfg('raa_dage') ?? 35));
+        $pdo->prepare('DELETE FROM ' . t('Readings') . ' WHERE ts < ?')->execute([$now - $days * 86400]);
+        meta_set('last_cleanup', (string)$now);
+    }
+
+    // --- Alarmer ---
+    $alarmMsg = '';
+    if ($systemId !== '') {
+        try {
+            $alarmMsg = sync_alarms($api->activeAlarms($systemId)['notifications'] ?? [], $now);
+        } catch (Throwable $e) {
+            $alarmMsg = 'Alarmer kunne ikke hentes: ' . $e->getMessage();
+        }
+    }
+
+    echo "OK: $n parametre gemt. $alarmMsg\n";
+} catch (Throwable $e) {
+    if (isset($pdo) && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    http_response_code(500);
+    error_log('collect.php: ' . $e->getMessage());
+    echo 'FEJL: ' . $e->getMessage() . "\n";
+    exit(1);
+}
+
+function sync_alarms(array $notifications, int $now): string
+{
+    $pdo = db();
+    $seen = [];
+    $ins = $pdo->prepare('INSERT INTO ' . t('Alarms') . '
+        (alarm_key, alarm_number, severity, header, description, created, last_seen, active)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+        ON DUPLICATE KEY UPDATE last_seen=VALUES(last_seen), active=1,
+            header=VALUES(header), description=VALUES(description)');
+    foreach ($notifications as $a) {
+        $created = !empty($a['createdDatetime']) ? (strtotime($a['createdDatetime']) ?: $now) : $now;
+        $key = ($a['alarmNumber'] ?? '') . '@' . ($a['createdDatetime'] ?? ($a['id'] ?? $created));
+        $seen[] = $key;
+        $ins->execute([
+            mb_substr($key, 0, 191),
+            isset($a['alarmNumber']) ? (int)$a['alarmNumber'] : null,
+            isset($a['severity']) ? (int)$a['severity'] : null,
+            mb_substr((string)($a['header'] ?? 'Alarm'), 0, 255),
+            (string)($a['description'] ?? ''),
+            $created,
+            $now,
+        ]);
+    }
+    // Alarmer der ikke længere er aktive
+    if ($seen) {
+        $ph = implode(',', array_fill(0, count($seen), '?'));
+        $pdo->prepare('UPDATE ' . t('Alarms') . " SET active = 0 WHERE active = 1 AND alarm_key NOT IN ($ph)")->execute($seen);
+    } else {
+        $pdo->exec('UPDATE ' . t('Alarms') . ' SET active = 0 WHERE active = 1');
+    }
+
+    // Mail om nye alarmer
+    $mail = cfg('mail') ?? [];
+    $new = $pdo->query('SELECT * FROM ' . t('Alarms') . ' WHERE active = 1 AND mailed = 0')->fetchAll();
+    if ($new && !empty($mail['aktiv']) && !empty($mail['til'])) {
+        $body = "Nye alarmer fra varmepumpen:\n\n";
+        foreach ($new as $a) {
+            $body .= '- ' . date('d-m-Y H:i', (int)$a['created']) . ': '
+                . ($a['alarm_number'] ? "[{$a['alarm_number']}] " : '')
+                . $a['header'] . "\n  " . trim((string)$a['description']) . "\n\n";
+        }
+        $headers = 'From: ' . ($mail['fra'] ?? '') . "\r\n" . "Content-Type: text/plain; charset=UTF-8\r\n";
+        $subject = '=?UTF-8?B?' . base64_encode((string)($mail['emne'] ?? 'Varmepumpe: alarm')) . '?=';
+        if (@mail($mail['til'], $subject, $body, $headers)) {
+            $pdo->exec('UPDATE ' . t('Alarms') . ' SET mailed = 1 WHERE active = 1 AND mailed = 0');
+        }
+    }
+    return count($notifications) . ' aktive alarmer.';
+}

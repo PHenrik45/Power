@@ -1,0 +1,6 @@
+Options -Indexes
+
+# Bloker direkte adgang til konfiguration og interne filer
+<FilesMatch "^(config\.php|config\.example\.php|README\.md)$">
+    Require all denied
+</FilesMatch>

@@ -1,1 +1,44 @@
-# GitPHPTemplate
+# Power – dashboard til Vølund S735-7
+
+Henter data fra varmepumpen via **myUplink API**, gemmer dem i MySQL og viser
+temperaturer, energi/effekt, drift & alarmer og ventilation med grafer.
+
+## Filer
+
+| Fil | Formål |
+|---|---|
+| `index.php` | Dashboard (oversigt + "Alle parametre") |
+| `api.php` | JSON til graferne |
+| `collect.php` | Henter data fra myUplink → databasen (køres af cron) |
+| `lib/` | Fælles kode (DB, myUplink-klient) – blokeret for web via `.htaccess` |
+| `assets/` | CSS, JS og Chart.js (lokalt, ingen CDN) |
+| `config.example.php` | Skabelon til `config.php` (som **ikke** ligger i git) |
+
+## Opsætning
+
+1. **myUplink-app:** Log ind på <https://dev.myuplink.com> med den konto, pumpen
+   er registreret på → *Applications* → opret en app (callback URL er ligegyldig,
+   fx `https://localhost`). Notér *Client Identifier* og *Client Secret*.
+2. **config.php:** Udvid den eksisterende `config.php` på webhotellet med
+   sektionerne `tables`, `myuplink`, `cron_key`, `raa_dage`, `adgang` og
+   `visning` fra `config.example.php`. Databasetabellerne oprettes automatisk.
+3. **Cron:** Kør `collect.php` hvert 5.–10. minut, enten
+   - på webhotellet: `php ~/public_html/Web/Power/collect.php`, eller
+   - via URL: `https://<domæne>/Web/Power/collect.php?key=<cron_key>`
+4. Åbn siden. Under **Alle parametre** ses alle værdier fra pumpen med id.
+   Er den automatiske sortering i sektioner ikke god, så angiv selv id'erne
+   under `'visning'` i `config.php`.
+
+## Data
+
+- `vp_points` – seneste værdi af hvert parameter
+- `vp_readings` – rå målinger (slettes efter `raa_dage`, standard 35)
+- `vp_hourly` – timegennemsnit/min/max, gemmes permanent (bruges til 30 dage/1 år)
+- `vp_alarms` – alarmer; nye alarmer sendes på mail hvis `mail.aktiv` er `true`
+
+Parametre med enheden kWh vises desuden som døgnforbrug (søjlediagram).
+
+## Deploy
+
+Push til `main` uploader filerne via FTPS til `public_html/Web/Power/`
+(se `.github/workflows/deploy.yml`). `config.php` uploades aldrig.
