@@ -68,7 +68,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     <?php if ($lastRun): ?>
     <p class="sub <?= $lastRun['ok'] ? '' : 'warn' ?>" title="<?= h($lastRun['msg']) ?>">
       Seneste kørsel <?= h(date('d-m H:i', (int)$lastRun['t'])) ?> via <?= h($lastRun['via']) ?>:
-      <?= h(mb_strimwidth(trim($lastRun['msg']), 0, 90, '…')) ?>
+      <?= h($lastRun['ok'] && !str_contains($lastRun['msg'], 'kunne ikke') ? mb_strimwidth(trim($lastRun['msg']), 0, 90, '…') : trim($lastRun['msg'])) ?>
     </p>
     <?php endif; ?>
   </div>

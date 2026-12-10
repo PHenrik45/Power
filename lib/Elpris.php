@@ -159,21 +159,45 @@ final class Elpris
     private function get(string $dataset, array $params): array
     {
         $url = self::API . $dataset . '?' . http_build_query($params);
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 60,
-            CURLOPT_HTTPHEADER     => ['Accept: application/json'],
-        ]);
-        $raw  = curl_exec($ch);
-        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-        if ($raw === false || $code !== 200) {
-            throw new RuntimeException("Energi Data Service ($dataset) gav HTTP $code");
+        $last = '';
+        // Energi Data Service begrænser antal kald: prøv igen med pause ved 429/5xx/netværksfejl
+        for ($try = 1; $try <= 4; $try++) {
+            if (self::$lastCall) {
+                $wait = 1.5 - (microtime(true) - self::$lastCall);
+                if ($wait > 0) {
+                    usleep((int)($wait * 1e6));
+                }
+            }
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT        => 60,
+                CURLOPT_CONNECTTIMEOUT => 15,
+                CURLOPT_HTTPHEADER     => ['Accept: application/json'],
+                CURLOPT_USERAGENT      => 'Varmepumpe-dashboard',
+            ]);
+            $raw   = curl_exec($ch);
+            $code  = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $error = curl_error($ch);
+            curl_close($ch);
+            self::$lastCall = microtime(true);
+
+            if ($raw !== false && $code === 200) {
+                $data = json_decode((string)$raw, true);
+                return $data['records'] ?? [];
+            }
+            $last = $raw === false || $code === 0
+                ? "netværksfejl: $error"
+                : "HTTP $code" . ($code === 429 ? ' (for mange kald – prøver igen senere)' : '');
+            if ($code !== 0 && $code !== 429 && $code < 500) {
+                break; // fejl der ikke hjælper at gentage
+            }
+            sleep(3 * $try);
         }
-        $data = json_decode((string)$raw, true);
-        return $data['records'] ?? [];
+        throw new RuntimeException("Energi Data Service ($dataset): $last");
     }
+
+    private static float $lastCall = 0.0;
 }
 
 /**
