@@ -1,6 +1,6 @@
 Options -Indexes
 
 # Bloker direkte adgang til konfiguration og interne filer
-<FilesMatch "^(config\.php|config\.example\.php|README\.md|schema\.sql)$">
+<FilesMatch "^(config\.php|config\.example\.php|README\.md|CLAUDE\.md|schema\.sql)$">
     Require all denied
 </FilesMatch>
