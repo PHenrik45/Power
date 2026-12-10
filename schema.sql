@@ -50,3 +50,16 @@ CREATE TABLE IF NOT EXISTS vp_alarms (
   active TINYINT(1) NOT NULL DEFAULT 1,
   mailed TINYINT(1) NOT NULL DEFAULT 0
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Elpriser pr. time (kr/kWh). Komponenter ekskl. moms, total inkl. moms.
+CREATE TABLE IF NOT EXISTS vp_prices (
+  hour_ts INT UNSIGNED NOT NULL PRIMARY KEY,
+  spot DOUBLE NULL,
+  nettarif DOUBLE NULL,
+  systemtarif DOUBLE NULL,
+  transmission DOUBLE NULL,
+  elafgift DOUBLE NULL,
+  tillaeg DOUBLE NULL,
+  total DOUBLE NULL,
+  updated INT UNSIGNED NOT NULL
+) ENGINE=InnoDB;

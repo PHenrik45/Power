@@ -26,6 +26,13 @@
     return v.toLocaleString('da-DK', { maximumFractionDigits: 1 }) + (unit ? ' ' + unit : '');
   }
 
+  // --- Elpris-siden ---
+  var costCanvas = document.getElementById('cost-chart');
+  if (costCanvas) {
+    initCost(costCanvas);
+    return;
+  }
+
   function load(canvas, range) {
     var daily = canvas.dataset.mode === 'daily';
     if (daily && range === '24h') range = '7d';
@@ -116,4 +123,97 @@
   loadAll();
   // Genindlæs siden hvert 5. minut, så kort og alarmer også opdateres
   setTimeout(function () { location.reload(); }, 5 * 60 * 1000);
+
+  function initCost(canvas) {
+    var gran = 'hour', offset = 0, chart = null;
+    var nf2 = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+    var nf3 = { minimumFractionDigits: 3, maximumFractionDigits: 3 };
+    function n(v, o) { return v === null || v === undefined ? '–' : v.toLocaleString('da-DK', o || nf2); }
+    var css = getComputedStyle(document.documentElement);
+    var cKwh = '#2a78d6', cKr = '#e8743b', cPris = css.getPropertyValue('--muted').trim() || '#888';
+
+    function label(r) { return r.label; }
+
+    function load() {
+      fetch('api.php?mode=cost&gran=' + gran + '&offset=' + offset, { credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(render)
+        .catch(function () { canvas.parentNode.setAttribute('data-error', 'Kunne ikke hente data'); });
+    }
+
+    function render(j) {
+      canvas.parentNode.removeAttribute('data-error');
+      document.getElementById('period-label').textContent = j.label;
+      document.getElementById('next').disabled = offset >= (gran === 'hour' ? 1 : 0);
+      document.getElementById('period-sum').textContent =
+        'I alt: ' + n(j.sum.kwh) + ' kWh · ' + n(j.sum.kr) + ' kr' + (j.sum.kr_kwh ? ' · ' + n(j.sum.kr_kwh, nf3) + ' kr/kWh' : '');
+
+      var labels = j.rows.map(label);
+      var cfg = {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: [
+            { type: 'bar', label: 'Pris (kr)', data: j.rows.map(function (r) { return r.kr; }), backgroundColor: cKr, yAxisID: 'kwh', order: 2 },
+            { type: 'bar', label: 'Forbrug (kWh)', data: j.rows.map(function (r) { return r.kwh; }), backgroundColor: cKwh, yAxisID: 'kwh', order: 3 },
+            { type: 'line', label: 'Elpris (kr/kWh)', data: j.rows.map(function (r) { return r.snitpris; }), borderColor: cPris,
+              borderDash: [4, 3], borderWidth: 2, pointRadius: 0, stepped: gran === 'hour' ? 'middle' : false, yAxisID: 'pris', order: 1 },
+          ],
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: false,
+          interaction: { mode: 'index', intersect: false },
+          scales: {
+            x: { grid: { display: false } },
+            kwh: { type: 'linear', axis: 'y', position: 'left', beginAtZero: true, title: { display: true, text: 'kWh / kr' } },
+            pris: { type: 'linear', axis: 'y', position: 'right', beginAtZero: true, title: { display: true, text: 'kr/kWh' }, grid: { display: false } },
+          },
+          plugins: {
+            legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } },
+            tooltip: { callbacks: { label: function (c) {
+              return c.dataset.label + ': ' + n(c.parsed.y, c.dataset.yAxisID === 'pris' ? nf3 : nf2);
+            } } },
+          },
+        },
+      };
+      if (chart) chart.destroy();
+      chart = new Chart(canvas, cfg);
+
+      var tb = document.querySelector('#cost-table tbody');
+      tb.innerHTML = '';
+      j.rows.slice().reverse().forEach(function (r, i) {
+        var tr = document.createElement('tr');
+        [labels[j.rows.length - 1 - i], n(r.kwh), n(r.kr), n(r.kr_kwh, nf3), n(r.snitpris, nf3)].forEach(function (v, k) {
+          var td = document.createElement('td');
+          td.textContent = v;
+          if (k) td.className = 'num';
+          tr.appendChild(td);
+        });
+        tb.appendChild(tr);
+      });
+    }
+
+    document.querySelectorAll('[data-gran]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        gran = b.dataset.gran; offset = 0;
+        document.querySelectorAll('[data-gran]').forEach(function (x) { x.classList.toggle('on', x === b); });
+        load();
+      });
+    });
+    document.getElementById('prev').addEventListener('click', function () { offset--; load(); });
+    document.getElementById('next').addEventListener('click', function () { offset++; load(); });
+
+    // Nøgletal i toppen: i dag og denne måned
+    function tile(id, text) { var el = document.getElementById(id); if (el) el.textContent = text; }
+    fetch('api.php?mode=cost&gran=hour&offset=0').then(function (r) { return r.json(); }).then(function (j) {
+      tile('sum-today-kwh', n(j.sum.kwh) + ' kWh');
+      tile('sum-today-kr', n(j.sum.kr) + ' kr');
+    });
+    fetch('api.php?mode=cost&gran=day&offset=0').then(function (r) { return r.json(); }).then(function (j) {
+      tile('sum-month-kr', n(j.sum.kr) + ' kr');
+    });
+
+    load();
+    setTimeout(function () { location.reload(); }, 15 * 60 * 1000);
+  }
 })();

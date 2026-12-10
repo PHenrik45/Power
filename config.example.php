@@ -25,6 +25,16 @@ return [
         'Hourly'   => 'vp_hourly',    // timegennemsnit (gemmes permanent)
         'Alarms'   => 'vp_alarms',    // alarmer fra myUplink
         'Meta'     => 'vp_meta',      // token, device-id m.m.
+        'Prices'   => 'vp_prices',    // elpris pr. time
+    ],
+
+    // Elpris: spotpris + tariffer + afgifter hentes fra Energi Data Service
+    'elpris' => [
+        'omraade'    => 'DK2',       // DK1 (Vest) eller DK2 (Øst)
+        'netselskab' => 'radius',    // radius, cerius, trefor, flow – eller ['navn' => '..', 'gln' => '..', 'kode' => '..']
+        'tillaeg'    => 0.00,        // elleverandørens tillæg i kr/kWh ekskl. moms (se elregningen)
+        'moms'       => 0.25,
+        'forbrug_id' => null,        // id på pumpens kWh-forbrugstæller (null = find automatisk), evt. liste [id1, id2]
     ],
 
     // myUplink: opret en gratis app på https://dev.myuplink.com

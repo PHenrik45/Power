@@ -43,7 +43,7 @@ function t(string $synonym): string
 {
     $defaults = [
         'Points' => 'vp_points', 'Readings' => 'vp_readings', 'Hourly' => 'vp_hourly',
-        'Alarms' => 'vp_alarms', 'Meta' => 'vp_meta',
+        'Alarms' => 'vp_alarms', 'Meta' => 'vp_meta', 'Prices' => 'vp_prices',
     ];
     $name = cfg('tables')[$synonym] ?? $defaults[$synonym] ?? $synonym;
     return '`' . str_replace('`', '``', $name) . '`';
@@ -129,6 +129,18 @@ function ensure_schema(): void
         active TINYINT(1) NOT NULL DEFAULT 1,
         mailed TINYINT(1) NOT NULL DEFAULT 0
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+
+    $pdo->exec('CREATE TABLE IF NOT EXISTS ' . t('Prices') . ' (
+        hour_ts INT UNSIGNED NOT NULL PRIMARY KEY,
+        spot DOUBLE NULL,
+        nettarif DOUBLE NULL,
+        systemtarif DOUBLE NULL,
+        transmission DOUBLE NULL,
+        elafgift DOUBLE NULL,
+        tillaeg DOUBLE NULL,
+        total DOUBLE NULL,
+        updated INT UNSIGNED NOT NULL
+    ) ENGINE=InnoDB');
 }
 
 function h(?string $s): string

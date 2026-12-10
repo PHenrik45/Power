@@ -20,7 +20,7 @@ temperaturer, energi/effekt, drift & alarmer og ventilation med grafer.
    er registreret på → *Applications* → opret en app (callback URL er ligegyldig,
    fx `https://localhost`). Notér *Client Identifier* og *Client Secret*.
 2. **config.php:** Udvid den eksisterende `config.php` på webhotellet med
-   sektionerne `tables`, `Tokens` (Client Identifier/Secret i `myuplinkIdentifier`/`myuplinkSecret`), evt. `myuplink`, `cron_key`, `raa_dage`, `adgang` og
+   sektionerne `tables` (inkl. `Prices`), `elpris`, `Tokens` (Client Identifier/Secret i `myuplinkIdentifier`/`myuplinkSecret`), evt. `myuplink`, `cron_key`, `raa_dage`, `adgang` og
    `visning` fra `config.example.php`. Databasetabellerne oprettes automatisk.
 3. **Cron:** Kør `collect.php` hvert 5.–10. minut, enten
    - på webhotellet: `php ~/public_html/Web/Power/collect.php`, eller
@@ -35,6 +35,15 @@ temperaturer, energi/effekt, drift & alarmer og ventilation med grafer.
 - `vp_readings` – rå målinger (slettes efter `raa_dage`, standard 35)
 - `vp_hourly` – timegennemsnit/min/max, gemmes permanent (bruges til 30 dage/1 år)
 - `vp_alarms` – alarmer; nye alarmer sendes på mail hvis `mail.aktiv` er `true`
+- `vp_prices` – elpris pr. time: spot + nettarif + Energinets tariffer + elafgift + tillæg (+ moms)
+
+## Elpris
+
+Siden **Elpris** sammenholder varmepumpens forbrug med den samlede elpris pr. time,
+og summerer pr. time, dag, uge og måned. Priser og tariffer hentes gratis fra
+Energi Data Service (`DayAheadPrices` + `DatahubPricelist`) af `collect.php`, højst én gang i timen.
+Indstilles under `'elpris'` i `config.php` (prisområde, netselskab, leverandørtillæg,
+og evt. `forbrug_id` = pumpens kWh-forbrugstæller).
 
 Parametre med enheden kWh vises desuden som døgnforbrug (søjlediagram).
 
