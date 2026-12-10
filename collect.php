@@ -9,6 +9,7 @@
 declare(strict_types=1);
 require __DIR__ . '/lib/bootstrap.php';
 require __DIR__ . '/lib/MyUplink.php';
+require __DIR__ . '/lib/Elpris.php';
 
 $cli = PHP_SAPI === 'cli';
 if (!$cli) {
@@ -151,7 +152,26 @@ try {
         }
     }
 
-    echo "OK: $n parametre gemt. $alarmMsg\n";
+    // --- Elpriser (højst én gang i timen, eller hvis ?priser=1) ---
+    $priceMsg = '';
+    if ((int)meta_get('last_prices') < $now - 3600 || !empty($_GET['priser'])) {
+        try {
+            $first = (int)$pdo->query('SELECT MIN(hour_ts) FROM ' . t('Hourly'))->fetchColumn();
+            $done  = (int)meta_get('prices_until');
+            // Første gang: fra første måling; derefter de seneste 2 døgn (tariffer kan rettes) + i morgen
+            $from  = $done ? $done - 2 * 86400 : ($first ?: $now - 7 * 86400);
+            $from  = max($from, $now - 400 * 86400);
+            $to    = strtotime('tomorrow +1 day');
+            $cnt   = (new Elpris())->update($from, $to);
+            meta_set('last_prices', (string)$now);
+            meta_set('prices_until', (string)min($now, $to));
+            $priceMsg = " $cnt timepriser opdateret.";
+        } catch (Throwable $e) {
+            $priceMsg = ' Elpriser kunne ikke hentes: ' . $e->getMessage();
+        }
+    }
+
+    echo "OK: $n parametre gemt. $alarmMsg$priceMsg\n";
 } catch (Throwable $e) {
     if (isset($pdo) && $pdo->inTransaction()) {
         $pdo->rollBack();

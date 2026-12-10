@@ -10,6 +10,66 @@ require_login();
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
+if (($_GET['mode'] ?? '') === 'cost') {
+    require __DIR__ . '/lib/Elpris.php';
+    try {
+        echo json_encode(cost_response(), JSON_UNESCAPED_UNICODE);
+    } catch (Throwable $e) {
+        http_response_code(500);
+        error_log('api.php cost: ' . $e->getMessage());
+        echo json_encode(['error' => 'Databasefejl']);
+    }
+    exit;
+}
+
+/**
+ * api.php?mode=cost&gran=hour|day|week|month&offset=0
+ *   hour : et døgn (offset 0 = i dag, -1 = i går, 1 = i morgen)
+ *   day  : en måned, week: 13 uger, month: 12 måneder
+ */
+function cost_response(): array
+{
+    $gran   = in_array($_GET['gran'] ?? '', ['hour', 'day', 'week', 'month'], true) ? $_GET['gran'] : 'hour';
+    $offset = max(-500, min(1, (int)($_GET['offset'] ?? 0)));
+    switch ($gran) {
+        case 'hour':
+            $from = strtotime("today $offset day");
+            $to   = strtotime('+1 day', $from);
+            $label = date('d-m-Y', $from);
+            break;
+        case 'day':
+            $from = strtotime(date('Y-m-01') . " $offset month");
+            $to   = strtotime('+1 month', $from);
+            $label = date('m-Y', $from);
+            break;
+        case 'week':
+            $end  = strtotime('monday next week') + $offset * 13 * 7 * 86400;
+            $from = $end - 13 * 7 * 86400;
+            $to   = $end;
+            $label = 'uge ' . date('W', $from) . '–' . date('W', $to - 1) . ' ' . date('Y', $to - 1);
+            break;
+        default:
+            $from = strtotime(date('Y-m-01') . ' -11 month ' . ($offset * 12) . ' month');
+            $to   = strtotime('+12 month', $from);
+            $label = date('m-Y', $from) . ' – ' . date('m-Y', $to - 1);
+    }
+    $points = load_points();
+    $ids    = consumption_ids($points);
+    $rows   = group_cost(hourly_cost($ids, $points, $from, $to), $gran);
+    $sumKwh = array_sum(array_column($rows, 'kwh'));
+    $sumKr  = array_sum(array_column($rows, 'kr'));
+    return [
+        'gran'   => $gran,
+        'offset' => $offset,
+        'label'  => $label,
+        'from'   => $from,
+        'to'     => $to,
+        'counters' => array_map(fn($id) => ['id' => $id, 'name' => $points[$id]['name']], $ids),
+        'sum'    => ['kwh' => round($sumKwh, 2), 'kr' => round($sumKr, 2), 'kr_kwh' => $sumKwh > 0 ? round($sumKr / $sumKwh, 3) : null],
+        'rows'   => array_map(fn($r) => $r + ['ts' => $r['start'] * 1000], $rows),
+    ];
+}
+
 $ranges = ['24h' => 86400, '7d' => 7 * 86400, '30d' => 30 * 86400, '1y' => 365 * 86400];
 $range  = array_key_exists($_GET['range'] ?? '', $ranges) ? $_GET['range'] : '24h';
 $mode   = ($_GET['mode'] ?? '') === 'daily' ? 'daily' : 'line';

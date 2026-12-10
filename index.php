@@ -1,9 +1,10 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/lib/bootstrap.php';
+require __DIR__ . '/lib/Elpris.php';
 require_login();
 
-$side  = ($_GET['side'] ?? '') === 'alle' ? 'alle' : 'oversigt';
+$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris'], true) ? $_GET['side'] : 'oversigt';
 $error = null;
 $points = $members = $alarms = $history = [];
 $lastCollect = null;
@@ -65,6 +66,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
   </div>
   <nav>
     <a href="./" class="<?= $side === 'oversigt' ? 'on' : '' ?>">Oversigt</a>
+    <a href="?side=elpris" class="<?= $side === 'elpris' ? 'on' : '' ?>">Elpris</a>
     <a href="?side=alle" class="<?= $side === 'alle' ? 'on' : '' ?>">Alle parametre</a>
   </nav>
 </header>
@@ -72,6 +74,104 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
 <main>
 <?php if ($error): ?>
   <div class="card alarm"><?= h($error) ?></div>
+<?php elseif ($side === 'elpris'):
+    $es = Elpris::settings();
+    $cids = consumption_ids($points);
+    $now = (int)(intdiv(time(), 3600) * 3600);
+    $priser = [];
+    try {
+        $st = db()->prepare('SELECT * FROM ' . t('Prices') . ' WHERE hour_ts >= ? AND hour_ts < ? ORDER BY hour_ts');
+        $st->execute([strtotime('today'), strtotime('today +2 day')]);
+        foreach ($st as $r) { $priser[(int)$r['hour_ts']] = $r; }
+    } catch (Throwable $e) { error_log('elpris: ' . $e->getMessage()); }
+    $nu = $priser[$now] ?? null;
+    $kommende = array_filter($priser, fn($r, $h) => $h >= $now, ARRAY_FILTER_USE_BOTH);
+    $billigst = null;
+    if ($kommende) {
+        $bp = INF;
+        foreach ($kommende as $h => $r) { if ((float)$r['total'] < $bp) { $bp = (float)$r['total']; $billigst = $h; } }
+    }
+    $kr = fn(?float $v, int $d = 2) => $v === null ? '–' : number_format($v, $d, ',', '.');
+?>
+
+  <section class="card">
+    <h2>Elpris lige nu</h2>
+    <div class="tiles">
+      <div class="tile"><div class="label">Pris nu (inkl. moms, afgifter og tariffer)</div>
+        <div class="value"><?= $nu ? $kr((float)$nu['total']) . ' kr/kWh' : '–' ?></div></div>
+      <?php if ($billigst !== null): ?>
+      <div class="tile"><div class="label">Billigste kommende time</div>
+        <div class="value"><?= h(date('H', $billigst)) ?>–<?= h(date('H', $billigst + 3600)) ?> · <?= $kr((float)$priser[$billigst]['total']) ?> kr</div></div>
+      <?php endif; ?>
+      <div class="tile"><div class="label">Forbrug i dag</div><div class="value" id="sum-today-kwh">–</div></div>
+      <div class="tile"><div class="label">Pris i dag</div><div class="value" id="sum-today-kr">–</div></div>
+      <div class="tile"><div class="label">Pris denne måned</div><div class="value" id="sum-month-kr">–</div></div>
+    </div>
+    <?php if ($nu): ?>
+    <p class="hint">
+      Prisen nu: spot <?= $kr((float)$nu['spot'], 3) ?> + nettarif <?= $kr((float)$nu['nettarif'], 3) ?>
+      + systemtarif <?= $kr((float)$nu['systemtarif'], 3) ?> + transmission <?= $kr((float)$nu['transmission'], 3) ?>
+      + elafgift <?= $kr((float)$nu['elafgift'], 3) ?> + tillæg <?= $kr((float)$nu['tillaeg'], 3) ?> kr/kWh
+      plus <?= (int)round($es['moms'] * 100) ?> % moms.
+    </p>
+    <?php endif; ?>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <h2>Forbrug og pris</h2>
+      <div class="ranges" role="group" aria-label="Opdeling" style="margin:0">
+        <button type="button" data-gran="hour" class="on">Time</button>
+        <button type="button" data-gran="day">Dag</button>
+        <button type="button" data-gran="week">Uge</button>
+        <button type="button" data-gran="month">Måned</button>
+      </div>
+    </div>
+    <div class="row periodnav">
+      <button type="button" id="prev" aria-label="Forrige periode">‹</button>
+      <strong id="period-label">…</strong>
+      <button type="button" id="next" aria-label="Næste periode">›</button>
+      <span class="hint" id="period-sum"></span>
+    </div>
+    <div class="chart tall"><canvas id="cost-chart"></canvas></div>
+    <div class="tablewrap">
+      <table id="cost-table">
+        <thead><tr><th>Periode</th><th class="num">kWh</th><th class="num">Pris (kr)</th><th class="num">Betalt kr/kWh</th><th class="num">Gns. elpris kr/kWh</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="hint">"Betalt kr/kWh" er vægtet efter hvornår pumpen brugte strøm. "Gns. elpris" er et simpelt gennemsnit af timepriserne i perioden – er din betalte pris lavere, kører pumpen i de billige timer.</p>
+  </section>
+
+  <section class="card">
+    <h2>Opsætning</h2>
+    <ul class="settings">
+      <li>Prisområde: <strong><?= h($es['omraade']) ?></strong></li>
+      <li>Netselskab: <strong><?= h($es['net']['navn']) ?></strong> (tarif <?= h($es['net']['kode']) ?>)</li>
+      <li>Leverandørtillæg: <strong><?= $kr($es['tillaeg'], 3) ?> kr/kWh</strong> ekskl. moms</li>
+      <li>Forbrugstæller:
+        <?php if ($cids): ?>
+          <strong><?= h(implode(' + ', array_map(fn($id) => $points[$id]['name'] . " ($id)", $cids))) ?></strong>
+        <?php else: ?>
+          <strong class="warn">ikke fundet</strong> – angiv <code>'forbrug_id'</code> under <code>'elpris'</code> i config.php
+        <?php endif; ?>
+      </li>
+    </ul>
+    <?php $kw = kwh_points($points); if ($kw): ?>
+    <details>
+      <summary>kWh-parametre fra pumpen (<?= count($kw) ?>)</summary>
+      <table>
+        <thead><tr><th>Id</th><th>Navn</th><th class="num">Værdi</th></tr></thead>
+        <tbody>
+        <?php foreach ($kw as $id => $p): ?>
+          <tr><td class="num"><?= (int)$id ?></td><td><?= h($p['name']) ?></td><td class="num"><?= h(point_display($p)) ?></td></tr>
+        <?php endforeach; ?>
+        </tbody>
+      </table>
+    </details>
+    <?php endif; ?>
+  </section>
+
 <?php elseif ($side === 'alle'): ?>
 
   <section class="card">
@@ -168,7 +268,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
 <?php endif; ?>
 </main>
 
-<?php if (!$error && $side === 'oversigt'): ?>
+<?php if (!$error && $side !== 'alle'): ?>
 <script src="assets/vendor/chart.umd.min.js"></script>
 <script src="assets/vendor/chartjs-adapter-date-fns.bundle.min.js"></script>
 <?php endif; ?>
