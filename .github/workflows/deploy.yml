@@ -23,4 +23,4 @@ jobs:
           password: ${{ secrets.FTP_PASSWORD }}
           port: ${{ secrets.FTP_PORT }}
           protocol: ftps
-          server-dir: public_html/Web/GitTemplateWorkflowTarget/
+          server-dir: public_html/Web/Power/
