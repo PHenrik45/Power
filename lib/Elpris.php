@@ -249,32 +249,40 @@ function counter_deltas(array $ids, array $points, int $from, int $to): array
     }
     $from = intdiv($from, 3600) * 3600;
     $ph = implode(',', array_fill(0, count($ids), '?'));
-    $st = db()->prepare('SELECT parameter_id, hour_ts, max_value FROM ' . t('Hourly') . "
+    // Hent også et stykke før perioden, så første time kan sammenlignes med timen før
+    $st = db()->prepare('SELECT parameter_id, hour_ts, min_value, max_value FROM ' . t('Hourly') . "
         WHERE parameter_id IN ($ph) AND hour_ts >= ? AND hour_ts < ? ORDER BY hour_ts");
-    $st->execute([...$ids, $from - 6 * 3600, $to]);
+    $st->execute([...$ids, $from - 3 * 86400, $to]);
     $series = [];
     foreach ($st as $r) {
         $f = ($points[(int)$r['parameter_id']]['unit'] ?? '') === 'MWh' ? 1000 : 1;
-        $series[(int)$r['parameter_id']][(int)$r['hour_ts']] = (float)$r['max_value'] * $f;
+        $series[(int)$r['parameter_id']][(int)$r['hour_ts']] = [(float)$r['min_value'] * $f, (float)$r['max_value'] * $f];
     }
     $out = [];
+    $add = function (int $h, float $kwh) use (&$out, $from, $to) {
+        if ($h >= $from && $h < $to) {
+            $out[$h] = ($out[$h] ?? 0.0) + $kwh;
+        }
+    };
     foreach ($series as $vals) {
         $prev = null;
-        foreach ($vals as $h => $v) {
-            if ($prev !== null) {
-                $d = $v - $prev[1];
+        foreach ($vals as $h => [$min, $max]) {
+            if ($prev === null) {
+                // Første time med data: stigningen inden for timen
+                if ($max - $min >= 0 && $max - $min <= 40) {
+                    $add($h, $max - $min);
+                }
+            } else {
+                $d = $max - $prev[1];
                 $hours = max(1, (int)round(($h - $prev[0]) / 3600));
                 // Spring nulstillinger og urimelige spring over; fordel jævnt over manglende timer
                 if ($d >= 0 && $d <= 40 * $hours) {
                     for ($k = 0; $k < $hours; $k++) {
-                        $hh = $h - $k * 3600;
-                        if ($hh >= $from && $hh < $to) {
-                            $out[$hh] = ($out[$hh] ?? 0.0) + $d / $hours;
-                        }
+                        $add($h - $k * 3600, $d / $hours);
                     }
                 }
             }
-            $prev = [$h, $v];
+            $prev = [$h, $max];
         }
     }
     ksort($out);
