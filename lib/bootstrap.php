@@ -17,6 +17,27 @@ function cfg(?string $key = null)
     return $key === null ? $cfg : ($cfg[$key] ?? null);
 }
 
+/**
+ * Finder en værdi hvor som helst i config.php (fx under 'Token' eller 'Tokens'),
+ * uanset store/små bogstaver. Returnerer '' hvis den ikke findes.
+ */
+function cfg_find(string $name, ?array $arr = null): string
+{
+    $arr ??= cfg();
+    $want = strtolower(str_replace(['-', ' '], '_', $name));
+    foreach ($arr as $k => $v) {
+        if (is_string($k) && is_scalar($v) && strtolower(str_replace(['-', ' '], '_', trim($k))) === $want) {
+            return trim((string)$v);
+        }
+    }
+    foreach ($arr as $v) {
+        if (is_array($v) && ($found = cfg_find($name, $v)) !== '') {
+            return $found;
+        }
+    }
+    return '';
+}
+
 /** Faktisk (backtick-escaped) tabelnavn ud fra synonym i config. */
 function t(string $synonym): string
 {

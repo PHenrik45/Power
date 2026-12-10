@@ -13,8 +13,12 @@ require __DIR__ . '/lib/MyUplink.php';
 $cli = PHP_SAPI === 'cli';
 if (!$cli) {
     header('Content-Type: text/plain; charset=utf-8');
-    $key   = cron_key();
+    $key   = cfg_find('cron_key');
     $given = trim((string)($_GET['key'] ?? ''));
+    // '+' i en URL bliver til mellemrum – tillad begge
+    if ($key !== '' && !hash_equals($key, $given) && hash_equals($key, str_replace(' ', '+', $given))) {
+        $given = $key;
+    }
     if ($key === '') {
         http_response_code(403);
         exit("cron_key mangler eller er tom i config.php\n");
@@ -38,11 +42,10 @@ if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
 try {
     ensure_schema();
     $mu     = cfg('myuplink') ?? [];
-    $tokens = cfg('Tokens') ?? [];
-    $clientId     = (string)($tokens['myuplinkIdentifier'] ?? '') ?: (string)($mu['client_id'] ?? '');
-    $clientSecret = (string)($tokens['myuplinkSecret'] ?? '') ?: (string)($mu['client_secret'] ?? '');
+    $clientId     = cfg_find('myuplinkIdentifier') ?: (string)($mu['client_id'] ?? '');
+    $clientSecret = cfg_find('myuplinkSecret') ?: (string)($mu['client_secret'] ?? '');
     if ($clientId === '' || $clientSecret === '') {
-        throw new RuntimeException("myUplink-nøgler mangler: udfyld 'Tokens' => ['myuplinkIdentifier', 'myuplinkSecret'] i config.php");
+        throw new RuntimeException("myUplink-nøgler mangler: udfyld 'myuplinkIdentifier' og 'myuplinkSecret' i config.php");
     }
     $api = new MyUplink($clientId, $clientSecret, $mu['sprog'] ?? 'da-DK');
     $now = time();
@@ -157,21 +160,6 @@ try {
     error_log('collect.php: ' . $e->getMessage());
     echo 'FEJL: ' . $e->getMessage() . "\n";
     exit(1);
-}
-
-/** Finder cron_key uanset store/små bogstaver – også hvis den står i 'Tokens'. */
-function cron_key(): string
-{
-    $search = function (array $arr) {
-        foreach ($arr as $k => $v) {
-            if (is_string($k) && strtolower(str_replace(['-', ' '], '_', $k)) === 'cron_key' && is_scalar($v)) {
-                return trim((string)$v);
-            }
-        }
-        return '';
-    };
-    $cfg = cfg();
-    return $search($cfg) ?: $search(is_array($cfg['Tokens'] ?? null) ? $cfg['Tokens'] : []);
 }
 
 function sync_alarms(array $notifications, int $now): string
