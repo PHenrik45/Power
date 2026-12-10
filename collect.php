@@ -13,10 +13,19 @@ require __DIR__ . '/lib/MyUplink.php';
 $cli = PHP_SAPI === 'cli';
 if (!$cli) {
     header('Content-Type: text/plain; charset=utf-8');
-    $key = (string)cfg('cron_key');
-    if ($key === '' || !hash_equals($key, (string)($_GET['key'] ?? ''))) {
+    $key   = cron_key();
+    $given = trim((string)($_GET['key'] ?? ''));
+    if ($key === '') {
         http_response_code(403);
-        exit("Forkert nøgle\n");
+        exit("cron_key mangler eller er tom i config.php\n");
+    }
+    if ($given === '') {
+        http_response_code(403);
+        exit("Ingen nøgle i URL'en – brug collect.php?key=...\n");
+    }
+    if (!hash_equals($key, $given)) {
+        http_response_code(403);
+        exit("Forkert nøgle (config.php har " . strlen($key) . " tegn, URL'en " . strlen($given) . " tegn)\n");
     }
 }
 
@@ -148,6 +157,21 @@ try {
     error_log('collect.php: ' . $e->getMessage());
     echo 'FEJL: ' . $e->getMessage() . "\n";
     exit(1);
+}
+
+/** Finder cron_key uanset store/små bogstaver – også hvis den står i 'Tokens'. */
+function cron_key(): string
+{
+    $search = function (array $arr) {
+        foreach ($arr as $k => $v) {
+            if (is_string($k) && strtolower(str_replace(['-', ' '], '_', $k)) === 'cron_key' && is_scalar($v)) {
+                return trim((string)$v);
+            }
+        }
+        return '';
+    };
+    $cfg = cfg();
+    return $search($cfg) ?: $search(is_array($cfg['Tokens'] ?? null) ? $cfg['Tokens'] : []);
 }
 
 function sync_alarms(array $notifications, int $now): string
