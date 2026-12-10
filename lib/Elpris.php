@@ -206,7 +206,7 @@ final class Elpris
  */
 function consumption_ids(array $points): array
 {
-    $cfgIds = Elpris::settings()['forbrug_id'];
+    $cfgIds = (cfg('energi') ?? [])['forbrug_id'] ?? Elpris::settings()['forbrug_id'];
     if ($cfgIds !== null && $cfgIds !== '' && $cfgIds !== []) {
         return array_values(array_filter(array_map('intval', (array)$cfgIds), fn($id) => isset($points[$id])));
     }
@@ -239,6 +239,164 @@ function kwh_points(array $points): array
 }
 
 /**
+ * kWh pr. time i [from, to) ud fra stigningen i en eller flere akkumulerede tællere.
+ * Returnerer [hour_ts => kWh] (summen af tællerne).
+ */
+function counter_deltas(array $ids, array $points, int $from, int $to): array
+{
+    if (!$ids) {
+        return [];
+    }
+    $from = intdiv($from, 3600) * 3600;
+    $ph = implode(',', array_fill(0, count($ids), '?'));
+    $st = db()->prepare('SELECT parameter_id, hour_ts, max_value FROM ' . t('Hourly') . "
+        WHERE parameter_id IN ($ph) AND hour_ts >= ? AND hour_ts < ? ORDER BY hour_ts");
+    $st->execute([...$ids, $from - 6 * 3600, $to]);
+    $series = [];
+    foreach ($st as $r) {
+        $f = ($points[(int)$r['parameter_id']]['unit'] ?? '') === 'MWh' ? 1000 : 1;
+        $series[(int)$r['parameter_id']][(int)$r['hour_ts']] = (float)$r['max_value'] * $f;
+    }
+    $out = [];
+    foreach ($series as $vals) {
+        $prev = null;
+        foreach ($vals as $h => $v) {
+            if ($prev !== null) {
+                $d = $v - $prev[1];
+                $hours = max(1, (int)round(($h - $prev[0]) / 3600));
+                // Spring nulstillinger og urimelige spring over; fordel jævnt over manglende timer
+                if ($d >= 0 && $d <= 40 * $hours) {
+                    for ($k = 0; $k < $hours; $k++) {
+                        $hh = $h - $k * 3600;
+                        if ($hh >= $from && $hh < $to) {
+                            $out[$hh] = ($out[$hh] ?? 0.0) + $d / $hours;
+                        }
+                    }
+                }
+            }
+            $prev = [$h, $v];
+        }
+    }
+    ksort($out);
+    return $out;
+}
+
+/** Periodens nøgle, start og visningstekst for en time. */
+function period_of(int $h, string $gran): array
+{
+    static $mdr = ['jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+    switch ($gran) {
+        case 'day':
+            $start = strtotime(date('Y-m-d', $h));
+            return [date('Y-m-d', $h), $start, date('j/n', $h)];
+        case 'week':
+            $start = strtotime(date('o', $h) . 'W' . date('W', $h));
+            return [date('o-\\WW', $h), $start, 'uge ' . (int)date('W', $h)];
+        case 'month':
+            $start = strtotime(date('Y-m-01', $h));
+            return [date('Y-m', $h), $start, $mdr[(int)date('n', $h) - 1] . ' ' . date('y', $h)];
+        default:
+            return [(string)$h, $h, date('H', $h) . ':00'];
+    }
+}
+
+/**
+ * Fra/til og overskrift for en visningsperiode.
+ *   hour : et døgn · day : en måned · week : 13 uger · month : 12 måneder
+ * offset 0 = nuværende, -1 = forrige osv.
+ */
+function period_range(string $gran, int $offset): array
+{
+    switch ($gran) {
+        case 'hour':
+            $from = strtotime("today $offset day");
+            $to   = strtotime('+1 day', $from);
+            return [$from, $to, date('d-m-Y', $from)];
+        case 'day':
+            $from = strtotime(date('Y-m-01') . " $offset month");
+            $to   = strtotime('+1 month', $from);
+            return [$from, $to, date('m-Y', $from)];
+        case 'week':
+            $to   = strtotime('monday next week') + $offset * 13 * 7 * 86400;
+            $from = $to - 13 * 7 * 86400;
+            return [$from, $to, 'uge ' . (int)date('W', $from) . '–' . (int)date('W', $to - 1) . ' ' . date('Y', $to - 1)];
+        default:
+            $from = strtotime(date('Y-m-01') . ' -11 month ' . ($offset * 12) . ' month');
+            $to   = strtotime('+12 month', $from);
+            return [$from, $to, date('m-Y', $from) . ' – ' . date('m-Y', $to - 1)];
+    }
+}
+
+/**
+ * Varmepumpens produktions-tællere (kWh varme afgivet).
+ * 'produktion_id' under 'energi' i config, ellers gættes ud fra navn.
+ */
+function production_ids(array $points): array
+{
+    $cfgIds = (cfg('energi') ?? [])['produktion_id'] ?? null;
+    if ($cfgIds !== null && $cfgIds !== '' && $cfgIds !== []) {
+        return array_values(array_filter(array_map('intval', (array)$cfgIds), fn($id) => isset($points[$id])));
+    }
+    $found = [];
+    foreach ($points as $id => $p) {
+        if (!in_array($p['unit'], ['kWh', 'MWh'], true) || $p['writable']) {
+            continue;
+        }
+        if (preg_match('/produc|produkt|afgivet|leveret|delivered|generated|varmemængde|heat meter/iu', $p['name'])
+            && !preg_match('/forbrug|consum|used|tilført|supplied/iu', $p['name'])) {
+            $found[] = (int)$id;
+        }
+    }
+    foreach ($found as $id) {
+        if (preg_match('/total|samlet|i alt|akkumul|accumul/iu', $points[$id]['name'])
+            && !preg_match('/varmt ?vand|hot ?water|varme(?!pumpe)|heating|pool|køl|cool/iu', $points[$id]['name'])) {
+            return [$id];
+        }
+    }
+    // Ellers summen af delmålere (fx varme + varmt vand)
+    return $found;
+}
+
+/** Aktuel tællerstand (kWh) – summen af tællerne. */
+function counter_total(array $ids, array $points): ?float
+{
+    if (!$ids) {
+        return null;
+    }
+    $sum = 0.0;
+    foreach ($ids as $id) {
+        $p = $points[$id];
+        $sum += (float)$p['value'] * ($p['unit'] === 'MWh' ? 1000 : 1);
+    }
+    return $sum;
+}
+
+/** Forbrug og produktion grupperet i perioder. */
+function energy_periods(array $points, string $gran, int $from, int $to): array
+{
+    $use  = counter_deltas(consumption_ids($points), $points, $from, $to);
+    $prod = counter_deltas(production_ids($points), $points, $from, $to);
+    $out = [];
+    foreach ([['forbrug', $use], ['produktion', $prod]] as [$k, $series]) {
+        foreach ($series as $h => $kwh) {
+            [$key, $start, $label] = period_of($h, $gran);
+            $out[$key] ??= ['key' => $key, 'start' => $start, 'label' => $label, 'forbrug' => null, 'produktion' => null];
+            $out[$key][$k] = ($out[$key][$k] ?? 0.0) + $kwh;
+        }
+    }
+    ksort($out);
+    $rows = [];
+    foreach ($out as $r) {
+        $r['forbrug']    = $r['forbrug'] === null ? null : round($r['forbrug'], 2);
+        $r['produktion'] = $r['produktion'] === null ? null : round($r['produktion'], 2);
+        $r['cop'] = ($r['forbrug'] ?? 0) > 0.05 && $r['produktion'] !== null ? round($r['produktion'] / $r['forbrug'], 2) : null;
+        $r['ts']  = $r['start'] * 1000;
+        $rows[] = $r;
+    }
+    return $rows;
+}
+
+/**
  * Forbrug og pris pr. time i [from, to).
  * Returnerer [hour_ts => ['kwh' => ?float, 'pris' => ?float, 'kr' => ?float]]
  */
@@ -256,35 +414,9 @@ function hourly_cost(array $ids, array $points, int $from, int $to): array
     }
 
     // Forbrug = stigning i tæller(e) fra timen før
-    if ($ids) {
-        $ph = implode(',', array_fill(0, count($ids), '?'));
-        $st = $pdo->prepare('SELECT parameter_id, hour_ts, max_value FROM ' . t('Hourly') . "
-            WHERE parameter_id IN ($ph) AND hour_ts >= ? AND hour_ts < ? ORDER BY hour_ts");
-        $st->execute([...$ids, $from - 3 * 3600, $to]);
-        $series = [];
-        foreach ($st as $r) {
-            $f = ($points[(int)$r['parameter_id']]['unit'] ?? '') === 'MWh' ? 1000 : 1;
-            $series[(int)$r['parameter_id']][(int)$r['hour_ts']] = (float)$r['max_value'] * $f;
-        }
-        foreach ($series as $vals) {
-            $prev = null;
-            foreach ($vals as $h => $v) {
-                if ($prev !== null && $h >= $from) {
-                    $d = $v - $prev[1];
-                    $hours = max(1, ($h - $prev[0]) / 3600);
-                    // Spring nulstillinger og urimelige spring over
-                    if ($d >= 0 && $d <= 30 * $hours) {
-                        // fordel jævnt hvis der mangler timer imellem
-                        for ($k = 0; $k < $hours; $k++) {
-                            $hh = $h - (int)($k * 3600);
-                            $rows[$hh] ??= ['kwh' => null, 'pris' => null, 'kr' => null];
-                            $rows[$hh]['kwh'] = ($rows[$hh]['kwh'] ?? 0) + $d / $hours;
-                        }
-                    }
-                }
-                $prev = [$h, $v];
-            }
-        }
+    foreach (counter_deltas($ids, $points, $from, $to) as $h => $kwh) {
+        $rows[$h] ??= ['kwh' => null, 'pris' => null, 'kr' => null];
+        $rows[$h]['kwh'] = $kwh;
     }
 
     foreach ($rows as $h => &$r) {
@@ -302,14 +434,9 @@ function group_cost(array $hourly, string $gran): array
 {
     $out = [];
     foreach ($hourly as $h => $r) {
-        switch ($gran) {
-            case 'day':   $key = date('Y-m-d', $h); $start = strtotime($key); break;
-            case 'week':  $key = date('o-\\WW', $h); $start = strtotime(date('o', $h) . 'W' . date('W', $h)); break;
-            case 'month': $key = date('Y-m', $h); $start = strtotime($key . '-01'); break;
-            default:      $key = (string)$h; $start = $h;
-        }
+        [$key, $start, $label] = period_of($h, $gran);
         $g = &$out[$key];
-        $g ??= ['start' => $start, 'kwh' => 0.0, 'kr' => 0.0, 'pris_sum' => 0.0, 'pris_n' => 0, 'timer_med_forbrug' => 0];
+        $g ??= ['start' => $start, 'label' => $label, 'kwh' => 0.0, 'kr' => 0.0, 'pris_sum' => 0.0, 'pris_n' => 0, 'timer_med_forbrug' => 0];
         if ($r['kr'] !== null) {
             $g['kwh'] += $r['kwh'];
             $g['kr']  += $r['kr'];
@@ -321,16 +448,9 @@ function group_cost(array $hourly, string $gran): array
         }
         unset($g);
     }
-    $mdr = ['jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
     $res = [];
     foreach ($out as $key => $g) {
-        $t = $g['start'];
-        $label = match ($gran) {
-            'day'   => date('j/n', $t),
-            'week'  => 'uge ' . (int)date('W', $t),
-            'month' => $mdr[(int)date('n', $t) - 1] . ' ' . date('y', $t),
-            default => date('H', $t) . ':00',
-        };
+        $label = $g['label'];
         $res[] = [
             'key'       => $key,
             'label'     => $label,

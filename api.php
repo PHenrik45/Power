@@ -10,10 +10,10 @@ require_login();
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
-if (($_GET['mode'] ?? '') === 'cost') {
+if (in_array($_GET['mode'] ?? '', ['cost', 'energy'], true)) {
     require __DIR__ . '/lib/Elpris.php';
     try {
-        echo json_encode(cost_response(), JSON_UNESCAPED_UNICODE);
+        echo json_encode($_GET['mode'] === 'cost' ? cost_response() : energy_response(), JSON_UNESCAPED_UNICODE);
     } catch (Throwable $e) {
         http_response_code(500);
         error_log('api.php cost: ' . $e->getMessage());
@@ -31,28 +31,7 @@ function cost_response(): array
 {
     $gran   = in_array($_GET['gran'] ?? '', ['hour', 'day', 'week', 'month'], true) ? $_GET['gran'] : 'hour';
     $offset = max(-500, min(1, (int)($_GET['offset'] ?? 0)));
-    switch ($gran) {
-        case 'hour':
-            $from = strtotime("today $offset day");
-            $to   = strtotime('+1 day', $from);
-            $label = date('d-m-Y', $from);
-            break;
-        case 'day':
-            $from = strtotime(date('Y-m-01') . " $offset month");
-            $to   = strtotime('+1 month', $from);
-            $label = date('m-Y', $from);
-            break;
-        case 'week':
-            $end  = strtotime('monday next week') + $offset * 13 * 7 * 86400;
-            $from = $end - 13 * 7 * 86400;
-            $to   = $end;
-            $label = 'uge ' . date('W', $from) . '–' . date('W', $to - 1) . ' ' . date('Y', $to - 1);
-            break;
-        default:
-            $from = strtotime(date('Y-m-01') . ' -11 month ' . ($offset * 12) . ' month');
-            $to   = strtotime('+12 month', $from);
-            $label = date('m-Y', $from) . ' – ' . date('m-Y', $to - 1);
-    }
+    [$from, $to, $label] = period_range($gran, $offset);
     $points = load_points();
     $ids    = consumption_ids($points);
     $rows   = group_cost(hourly_cost($ids, $points, $from, $to), $gran);
@@ -67,6 +46,25 @@ function cost_response(): array
         'counters' => array_map(fn($id) => ['id' => $id, 'name' => $points[$id]['name']], $ids),
         'sum'    => ['kwh' => round($sumKwh, 2), 'kr' => round($sumKr, 2), 'kr_kwh' => $sumKwh > 0 ? round($sumKr / $sumKwh, 3) : null],
         'rows'   => array_map(fn($r) => $r + ['ts' => $r['start'] * 1000], $rows),
+    ];
+}
+
+/** api.php?mode=energy&gran=hour|day|week|month&offset=0 – forbrug, produktion og COP */
+function energy_response(): array
+{
+    $gran   = in_array($_GET['gran'] ?? '', ['hour', 'day', 'week', 'month'], true) ? $_GET['gran'] : 'day';
+    $offset = max(-500, min(0, (int)($_GET['offset'] ?? 0)));
+    [$from, $to, $label] = period_range($gran, $offset);
+    $points = load_points();
+    $rows = energy_periods($points, $gran, $from, $to);
+    $use  = array_sum(array_map(fn($r) => $r['forbrug'] ?? 0, $rows));
+    $prod = array_sum(array_map(fn($r) => $r['produktion'] ?? 0, $rows));
+    return [
+        'gran'   => $gran,
+        'offset' => $offset,
+        'label'  => $label,
+        'sum'    => ['forbrug' => round($use, 1), 'produktion' => round($prod, 1), 'cop' => $use > 0 ? round($prod / $use, 2) : null],
+        'rows'   => $rows,
     ];
 }
 

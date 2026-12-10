@@ -50,6 +50,13 @@ return [
         'sprog'         => 'da-DK', // sprog på parameternavne fra myUplink
     ],
 
+    // Samlet forbrug og produktion (vises under Drift). null = find automatisk.
+    // Id'er findes under Elpris → Opsætning → kWh-parametre. Flere tællere lægges sammen: [id1, id2]
+    'energi' => [
+        'forbrug_id'    => null,   // pumpens elforbrug (kWh)
+        'produktion_id' => null,   // pumpens afgivne varme (kWh), fx [varme, varmt vand]
+    ],
+
     // Nøgle til at kalde collect.php via URL: collect.php?key=...
     'cron_key' => 'skift-mig-til-en-lang-tilfaeldig-streng',
 
