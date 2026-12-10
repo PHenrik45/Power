@@ -248,13 +248,63 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     <?php endforeach; ?>
   </div>
 
-  <?php foreach (['temperaturer', 'energi', 'drift', 'ventilation'] as $sec):
+  <?php
+  $useIds  = consumption_ids($points);
+  $prodIds = production_ids($points);
+  $hasEnergy = $useIds || $prodIds;
+  foreach (['temperaturer', 'energi', 'drift', 'ventilation'] as $sec):
       $ids = $members[$sec] ?? [];
-      if (!$ids) { continue; }
+      // Tællerne vises i energiblokken under Drift
+      $ids = array_values(array_diff($ids, $useIds, $prodIds));
+      if (!$ids && !($sec === 'drift' && $hasEnergy)) { continue; }
       $charts = chart_ids($ids, $points);
   ?>
   <section class="card">
     <h2><?= h(sections()[$sec]['titel']) ?></h2>
+    <?php if ($sec === 'drift' && $hasEnergy):
+        $fmt = fn(?float $v, int $d = 0) => $v === null ? '–' : number_format($v, $d, ',', '.');
+        $totUse  = counter_total($useIds, $points);
+        $totProd = counter_total($prodIds, $points);
+        $sumOf = function (string $gran, int $from, int $to) use ($points): array {
+            $u = $p = 0.0;
+            foreach (energy_periods($points, $gran, $from, $to) as $r) { $u += $r['forbrug'] ?? 0; $p += $r['produktion'] ?? 0; }
+            return [$u, $p];
+        };
+        [$dagU, $dagP] = $sumOf('day', strtotime('today'), strtotime('tomorrow'));
+        [$mdU, $mdP]   = $sumOf('month', strtotime(date('Y-m-01')), strtotime('tomorrow'));
+        $cop = fn(float $p, float $u) => $u > 0.05 ? number_format($p / $u, 2, ',', '.') : '–';
+    ?>
+    <div class="tiles energy">
+      <div class="tile" title="<?= h(implode(' + ', array_map(fn($i) => $points[$i]['name'] . " ($i)", $useIds))) ?>">
+        <div class="label">Samlet forbrug</div><div class="value"><?= $fmt($totUse) ?> kWh</div></div>
+      <div class="tile" title="<?= h(implode(' + ', array_map(fn($i) => $points[$i]['name'] . " ($i)", $prodIds))) ?>">
+        <div class="label">Samlet produktion</div><div class="value"><?= $fmt($totProd) ?> kWh</div></div>
+      <div class="tile"><div class="label">COP i alt (produktion ÷ forbrug)</div>
+        <div class="value"><?= $totUse && $totProd ? $cop($totProd, $totUse) : '–' ?></div></div>
+      <div class="tile"><div class="label">I dag: forbrug / produktion</div>
+        <div class="value"><?= $fmt($dagU, 1) ?> / <?= $fmt($dagP, 1) ?> kWh</div></div>
+      <div class="tile"><div class="label">Denne måned: forbrug / produktion</div>
+        <div class="value"><?= $fmt($mdU) ?> / <?= $fmt($mdP) ?> kWh</div></div>
+      <div class="tile"><div class="label">COP denne måned</div><div class="value"><?= $cop($mdP, $mdU) ?></div></div>
+    </div>
+    <div class="row periodnav">
+      <button type="button" id="e-prev" aria-label="Forrige periode">‹</button>
+      <strong id="e-label">…</strong>
+      <button type="button" id="e-next" aria-label="Næste periode">›</button>
+      <span class="hint" id="e-sum"></span>
+      <span class="ranges" role="group" aria-label="Opdeling" style="margin:0 0 0 auto">
+        <button type="button" data-egran="hour">Time</button>
+        <button type="button" data-egran="day" class="on">Dag</button>
+        <button type="button" data-egran="week">Uge</button>
+        <button type="button" data-egran="month">Måned</button>
+      </span>
+    </div>
+    <div class="chart"><canvas id="energy-chart"></canvas></div>
+    <?php if (!$useIds || !$prodIds): ?>
+      <p class="hint warn">Fandt ikke <?= !$useIds ? 'forbrugs' : 'produktions' ?>-tælleren automatisk – angiv id under <code>'energi'</code> i config.php (se kWh-listen under Elpris → Opsætning).</p>
+    <?php endif; ?>
+    <?php if ($ids): ?><h3>Driftsdata</h3><?php endif; ?>
+    <?php endif; ?>
     <div class="tiles">
       <?php foreach ($ids as $id): $p = $points[$id]; ?>
         <div class="tile" title="Id <?= (int)$id ?>">

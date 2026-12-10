@@ -121,6 +121,8 @@
   });
 
   loadAll();
+  var energyCanvas = document.getElementById('energy-chart');
+  if (energyCanvas) initEnergy(energyCanvas);
   // Genindlæs siden hvert 5. minut, så kort og alarmer også opdateres
   setTimeout(function () { location.reload(); }, 5 * 60 * 1000);
 
@@ -215,5 +217,65 @@
 
     load();
     setTimeout(function () { location.reload(); }, 15 * 60 * 1000);
+  }
+
+  function initEnergy(canvas) {
+    var gran = 'day', offset = 0, chart = null;
+    function n(v, d) { return v === null || v === undefined ? '–' : v.toLocaleString('da-DK', { minimumFractionDigits: d, maximumFractionDigits: d }); }
+
+    function load() {
+      fetch('api.php?mode=energy&gran=' + gran + '&offset=' + offset, { credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(render)
+        .catch(function () { canvas.parentNode.setAttribute('data-error', 'Kunne ikke hente data'); });
+    }
+
+    function render(j) {
+      canvas.parentNode.removeAttribute('data-error');
+      document.getElementById('e-label').textContent = j.label;
+      document.getElementById('e-next').disabled = offset >= 0;
+      document.getElementById('e-sum').textContent = 'Forbrug ' + n(j.sum.forbrug, 1) + ' kWh · produktion ' +
+        n(j.sum.produktion, 1) + ' kWh' + (j.sum.cop ? ' · COP ' + n(j.sum.cop, 2) : '');
+      var cfg = {
+        type: 'bar',
+        data: {
+          labels: j.rows.map(function (r) { return r.label; }),
+          datasets: [
+            { type: 'bar', label: 'Produktion (kWh)', data: j.rows.map(function (r) { return r.produktion; }), backgroundColor: '#e8743b', yAxisID: 'kwh', order: 2 },
+            { type: 'bar', label: 'Forbrug (kWh)', data: j.rows.map(function (r) { return r.forbrug; }), backgroundColor: '#2a78d6', yAxisID: 'kwh', order: 3 },
+            { type: 'line', label: 'COP', data: j.rows.map(function (r) { return r.cop; }), borderColor: '#1ea672', backgroundColor: '#1ea672',
+              borderWidth: 2, pointRadius: 2, tension: 0.25, spanGaps: true, yAxisID: 'cop', order: 1 },
+          ],
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: false,
+          interaction: { mode: 'index', intersect: false },
+          scales: {
+            x: { grid: { display: false } },
+            kwh: { type: 'linear', axis: 'y', position: 'left', beginAtZero: true, title: { display: true, text: 'kWh' } },
+            cop: { type: 'linear', axis: 'y', position: 'right', beginAtZero: true, suggestedMax: 5, title: { display: true, text: 'COP' }, grid: { display: false } },
+          },
+          plugins: {
+            legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } },
+            tooltip: { callbacks: { label: function (c) {
+              return c.dataset.label + ': ' + n(c.parsed.y, c.dataset.yAxisID === 'cop' ? 2 : 1);
+            } } },
+          },
+        },
+      };
+      if (chart) chart.destroy();
+      chart = new Chart(canvas, cfg);
+    }
+
+    document.querySelectorAll('[data-egran]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        gran = b.dataset.egran; offset = 0;
+        document.querySelectorAll('[data-egran]').forEach(function (x) { x.classList.toggle('on', x === b); });
+        load();
+      });
+    });
+    document.getElementById('e-prev').addEventListener('click', function () { offset--; load(); });
+    document.getElementById('e-next').addEventListener('click', function () { offset++; load(); });
+    load();
   }
 })();
