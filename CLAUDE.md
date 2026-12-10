@@ -1,0 +1,5 @@
+# Instruktioner til Claude
+
+- Når en ændring er færdig og pushet til arbejdsbranchen: opret automatisk en pull request til `main` og merge den (squash) uden at spørge først.
+- Push til `main` deployer via FTPS til `public_html/Web/Power/` (se `.github/workflows/deploy.yml`).
+- `config.php` ligger kun på webhotellet og må aldrig committes. Tabelnavne hentes via synonymerne i `'tables'` (`Points`, `Readings`, `Hourly`, `Alarms`, `Meta`) med `t('Synonym')`; myUplink-nøgler fra `'Tokens'` (`myuplinkIdentifier`, `myuplinkSecret`).
