@@ -8,6 +8,7 @@ $side  = in_array($_GET['side'] ?? '', ['alle', 'elpris'], true) ? $_GET['side']
 $error = null;
 $points = $members = $alarms = $history = [];
 $lastCollect = null;
+$lastRun = null;
 $deviceName = 'Vølund S735-7';
 
 try {
@@ -17,6 +18,7 @@ try {
     $alarms  = db()->query('SELECT * FROM ' . t('Alarms') . ' WHERE active = 1 ORDER BY created DESC')->fetchAll();
     $history = db()->query('SELECT * FROM ' . t('Alarms') . ' WHERE active = 0 ORDER BY created DESC LIMIT 10')->fetchAll();
     $lastCollect = meta_get('last_collect');
+    $lastRun     = json_decode((string)meta_get('last_run'), true) ?: null;
     $deviceName  = meta_get('device_name') ?: $deviceName;
 } catch (Throwable $e) {
     error_log('index.php: ' . $e->getMessage());
@@ -63,6 +65,12 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
         Ingen data endnu – kør collect.php
       <?php endif; ?>
     </p>
+    <?php if ($lastRun): ?>
+    <p class="sub <?= $lastRun['ok'] ? '' : 'warn' ?>" title="<?= h($lastRun['msg']) ?>">
+      Seneste kørsel <?= h(date('d-m H:i', (int)$lastRun['t'])) ?> via <?= h($lastRun['via']) ?>:
+      <?= h(mb_strimwidth(trim($lastRun['msg']), 0, 90, '…')) ?>
+    </p>
+    <?php endif; ?>
   </div>
   <nav>
     <a href="./" class="<?= $side === 'oversigt' ? 'on' : '' ?>">Oversigt</a>

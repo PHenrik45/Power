@@ -11,7 +11,9 @@ require __DIR__ . '/lib/bootstrap.php';
 require __DIR__ . '/lib/MyUplink.php';
 require __DIR__ . '/lib/Elpris.php';
 
-$cli = PHP_SAPI === 'cli';
+// Cron på webhoteller kører ofte php-cgi i stedet for php-cli: begge har ingen REQUEST_METHOD
+$cli = PHP_SAPI === 'cli' || empty($_SERVER['REQUEST_METHOD']);
+$via = $cli ? 'cron (' . PHP_SAPI . ')' : 'web';
 if (!$cli) {
     header('Content-Type: text/plain; charset=utf-8');
     $key   = cfg_find('cron_key');
@@ -22,21 +24,25 @@ if (!$cli) {
     }
     if ($key === '') {
         http_response_code(403);
+        run_log(false, $via, "cron_key mangler eller er tom i config.php\n");
         exit("cron_key mangler eller er tom i config.php\n");
     }
     if ($given === '') {
         http_response_code(403);
+        run_log(false, $via, "Ingen nøgle i URL'en – brug collect.php?key=...\n");
         exit("Ingen nøgle i URL'en – brug collect.php?key=...\n");
     }
     if (!hash_equals($key, $given)) {
         http_response_code(403);
+        run_log(false, $via, "Forkert nøgle (config.php har " . strlen($key) . " tegn, URL'en " . strlen($given) . " tegn)\n");
         exit("Forkert nøgle (config.php har " . strlen($key) . " tegn, URL'en " . strlen($given) . " tegn)\n");
     }
 }
 
 // Undgå at to kørsler overlapper
-$lock = fopen(sys_get_temp_dir() . '/vp_collect_' . md5(__DIR__) . '.lock', 'c');
-if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
+$lock = @fopen(sys_get_temp_dir() . '/vp_collect_' . md5(__DIR__) . '.lock', 'c')
+    ?: @fopen(__DIR__ . '/.collect.lock', 'c');
+if ($lock && !flock($lock, LOCK_EX | LOCK_NB)) {
     exit("Kører allerede\n");
 }
 
@@ -171,15 +177,29 @@ try {
         }
     }
 
-    echo "OK: $n parametre gemt. $alarmMsg$priceMsg\n";
+    $msg = "OK: $n parametre gemt. $alarmMsg$priceMsg";
+    run_log(true, $via, $msg);
+    echo $msg . "\n";
 } catch (Throwable $e) {
     if (isset($pdo) && $pdo->inTransaction()) {
         $pdo->rollBack();
     }
     http_response_code(500);
     error_log('collect.php: ' . $e->getMessage());
+    run_log(false, $via, 'FEJL: ' . $e->getMessage());
     echo 'FEJL: ' . $e->getMessage() . "\n";
     exit(1);
+}
+
+/** Gemmer resultatet af seneste kørsel, så det kan ses på siden. */
+function run_log(bool $ok, string $via, string $msg): void
+{
+    try {
+        ensure_schema();
+        meta_set('last_run', json_encode(['t' => time(), 'ok' => $ok, 'via' => $via, 'msg' => mb_substr($msg, 0, 500)], JSON_UNESCAPED_UNICODE));
+    } catch (Throwable $e) {
+        error_log('collect.php run_log: ' . $e->getMessage());
+    }
 }
 
 function sync_alarms(array $notifications, int $now): string

@@ -14,3 +14,4 @@ config.php
 # Operating system
 .DS_Store
 Thumbs.db
+/.collect.lock
