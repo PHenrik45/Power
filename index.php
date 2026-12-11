@@ -216,7 +216,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
 <?php else: ?>
 
   <section class="card <?= $alarms ? 'alarm' : 'ok' ?>">
-    <h2>Drift &amp; alarmer</h2>
+    <h2>Alarmer</h2>
     <?php if ($alarms): ?>
       <ul class="alarms">
       <?php foreach ($alarms as $a): ?>
@@ -242,23 +242,28 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     <?php endif; ?>
   </section>
 
+  <?php
+  $useIds  = consumption_ids($points);
+  $prodIds = production_ids($points);
+  $hasEnergy = $useIds || $prodIds;
+  $rangesShown = false;
+  // Drift først (lige efter alarmer), derefter de øvrige sektioner
+  foreach (['drift', 'temperaturer', 'energi', 'ventilation'] as $sec):
+      $ids = $members[$sec] ?? [];
+      // Tællerne vises i energiblokken under Drift
+      $ids = array_values(array_diff($ids, $useIds, $prodIds));
+      if (!$ids && !($sec === 'drift' && $hasEnergy)) { continue; }
+      $charts = chart_ids($ids, $points);
+      if (!$rangesShown && $sec !== 'drift'):
+          $rangesShown = true;
+  ?>
   <div class="ranges" role="group" aria-label="Periode">
     <?php foreach (['24h' => '24 timer', '7d' => '7 dage', '30d' => '30 dage', '1y' => '1 år'] as $k => $label): ?>
       <button type="button" data-range="<?= $k ?>" class="<?= $k === '24h' ? 'on' : '' ?>"><?= $label ?></button>
     <?php endforeach; ?>
   </div>
 
-  <?php
-  $useIds  = consumption_ids($points);
-  $prodIds = production_ids($points);
-  $hasEnergy = $useIds || $prodIds;
-  foreach (['temperaturer', 'energi', 'drift', 'ventilation'] as $sec):
-      $ids = $members[$sec] ?? [];
-      // Tællerne vises i energiblokken under Drift
-      $ids = array_values(array_diff($ids, $useIds, $prodIds));
-      if (!$ids && !($sec === 'drift' && $hasEnergy)) { continue; }
-      $charts = chart_ids($ids, $points);
-  ?>
+  <?php endif; ?>
   <section class="card">
     <h2><?= h(sections()[$sec]['titel']) ?></h2>
     <?php if ($sec === 'drift' && $hasEnergy):
