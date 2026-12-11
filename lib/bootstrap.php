@@ -174,6 +174,12 @@ function sections(): array
             'titel' => 'Temperaturer',
             'regex' => '/\b(BT1|BT2|BT3|BT6|BT7|BT12|BT25|BT50|BT71)\b|ude|outdoor|fremløb|supply|retur|return|varmt ?vand|hot ?water|rum|room/iu',
             'enhed' => ['°C'],
+            // Vises først, i denne rækkefølge: ude, fremløb, retur
+            'prioritet' => [
+                '/\bBT1\b|^ude|udetemp|outdoor/iu',
+                '/\bBT2\b|fremløb|supply/iu',
+                '/\bBT3\b|retur|return/iu',
+            ],
         ],
         'energi' => [
             'titel' => 'Energi & effekt',
