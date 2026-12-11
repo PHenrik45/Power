@@ -189,6 +189,12 @@ function sections(): array
             'titel' => 'Ventilation',
             'regex' => '/\b(BT20|BT21|GQ2|GQ3)\b|ventil|fan|blæser|afkast|fraluft|udsugning|exhaust|extract|luft|air/iu',
             'enhed' => null,
+            // Vises først, i denne rækkefølge: hastighed, afkastluft, udsugningsluft
+            'prioritet' => [
+                '/hastighed|speed|\bfan\b|blæser|\bGQ2\b|\bGQ3\b/iu',
+                '/afkast|\bBT21\b|exhaust air|vented/iu',
+                '/udsugning|fraluft|\bBT20\b|extract/iu',
+            ],
         ],
     ];
 }
@@ -219,6 +225,18 @@ function section_members(array $points): array
                 continue;
             }
             $ids[] = (int)$id;
+        }
+        if (!empty($s['prioritet'])) {
+            $rank = function (int $id) use ($points, $s): int {
+                foreach ($s['prioritet'] as $i => $re) {
+                    if (preg_match($re, $points[$id]['name'])) {
+                        return $i;
+                    }
+                }
+                return count($s['prioritet']);
+            };
+            $pos = array_flip($ids);
+            usort($ids, fn($a, $b) => [$rank($a), $pos[$a]] <=> [$rank($b), $pos[$b]]);
         }
         $out[$key] = array_slice($ids, 0, 16);
     }
