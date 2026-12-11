@@ -254,7 +254,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
       $ids = array_values(array_diff($ids, $useIds, $prodIds));
       if (!$ids && !($sec === 'drift' && $hasEnergy)) { continue; }
       $charts = chart_ids($ids, $points);
-      if (!$rangesShown && $sec !== 'drift'):
+      if (!$rangesShown):
           $rangesShown = true;
   ?>
   <div class="ranges" role="group" aria-label="Periode">
