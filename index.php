@@ -142,6 +142,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
       <span class="hint" id="period-sum"></span>
     </div>
     <div class="chart tall"><canvas id="cost-chart"></canvas></div>
+    <p class="hint legend-hint">Klik på et navn under grafen for at slå det til eller fra.</p>
     <div class="tablewrap">
       <table id="cost-table">
         <thead><tr><th>Periode</th><th class="num">kWh</th><th class="num">Pris (kr)</th><th class="num">Betalt kr/kWh</th><th class="num">Gns. elpris kr/kWh</th></tr></thead>
@@ -261,6 +262,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     <?php foreach (['24h' => '24 timer', '7d' => '7 dage', '30d' => '30 dage', '1y' => '1 år'] as $k => $label): ?>
       <button type="button" data-range="<?= $k ?>" class="<?= $k === '24h' ? 'on' : '' ?>"><?= $label ?></button>
     <?php endforeach; ?>
+    <span class="hint legend-hint">Klik på en kurves navn under en graf for at slå den til eller fra.</span>
   </div>
 
   <?php endif; ?>

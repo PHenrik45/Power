@@ -22,6 +22,28 @@
   Chart.defaults.borderColor = css.getPropertyValue('--grid').trim() || '#e5e5e5';
   Chart.defaults.font.family = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 
+  // Kurver kan slås til/fra ved klik i forklaringen; valget huskes i browseren
+  var defaultLegendClick = Chart.defaults.plugins.legend.onClick;
+  function storeKey(chartKey, label) { return 'vp-skjul:' + chartKey + ':' + label; }
+  function makeChart(canvas, chartKey, cfg) {
+    cfg.data.datasets.forEach(function (ds) {
+      try { ds.hidden = localStorage.getItem(storeKey(chartKey, ds.label)) === '1'; } catch (e) {}
+    });
+    var legend = cfg.options.plugins.legend = cfg.options.plugins.legend || {};
+    legend.onClick = function (e, item, leg) {
+      defaultLegendClick.call(this, e, item, leg);
+      var ds = leg.chart.data.datasets[item.datasetIndex];
+      var hidden = !leg.chart.isDatasetVisible(item.datasetIndex);
+      try {
+        if (hidden) localStorage.setItem(storeKey(chartKey, ds.label), '1');
+        else localStorage.removeItem(storeKey(chartKey, ds.label));
+      } catch (err) {}
+    };
+    legend.onHover = function (e) { e.native.target.style.cursor = 'pointer'; };
+    legend.onLeave = function (e) { e.native.target.style.cursor = ''; };
+    return new Chart(canvas, cfg);
+  }
+
   function fmt(v, unit) {
     return v.toLocaleString('da-DK', { maximumFractionDigits: 1 }) + (unit ? ' ' + unit : '');
   }
@@ -100,7 +122,7 @@
         };
 
         if (canvas._chart) canvas._chart.destroy();
-        canvas._chart = new Chart(canvas, cfg);
+        canvas._chart = makeChart(canvas, 'graf:' + canvas.dataset.ids + (daily ? ':dag' : ''), cfg);
       })
       .catch(function () {
         canvas.parentNode.setAttribute('data-error', 'Kunne ikke hente grafdata');
@@ -179,7 +201,7 @@
         },
       };
       if (chart) chart.destroy();
-      chart = new Chart(canvas, cfg);
+      chart = makeChart(canvas, 'elpris', cfg);
 
       var tb = document.querySelector('#cost-table tbody');
       tb.innerHTML = '';
@@ -264,7 +286,7 @@
         },
       };
       if (chart) chart.destroy();
-      chart = new Chart(canvas, cfg);
+      chart = makeChart(canvas, 'energi', cfg);
     }
 
     document.querySelectorAll('[data-egran]').forEach(function (b) {
