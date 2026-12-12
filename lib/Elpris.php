@@ -694,7 +694,7 @@ function keyfig_tiles(array $points, array $selection): array
                 }
             }
             $tiles[] = ['key' => $item, 'label' => $p['name'], 'value' => point_display($p), 'sub' => $sub, 'title' => "Id $id",
-                'chart' => $p['value'] !== null && empty($p['enum_values']) ? 'line' : ''];
+                'chart' => $p['value'] !== null ? 'line' : ''];
             continue;
         }
         switch ($key) {

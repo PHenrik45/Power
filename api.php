@@ -131,7 +131,7 @@ try {
     $ph   = implode(',', array_fill(0, count($ids), '?'));
 
     $meta = [];
-    $st = $pdo->prepare('SELECT parameter_id, name, unit FROM ' . t('Points') . " WHERE parameter_id IN ($ph)");
+    $st = $pdo->prepare('SELECT parameter_id, name, unit, writable, value, enum_values FROM ' . t('Points') . " WHERE parameter_id IN ($ph)");
     $st->execute($ids);
     foreach ($st as $r) {
         $meta[(int)$r['parameter_id']] = $r;
@@ -171,16 +171,60 @@ try {
         }
     }
 
+    // Tilstande (tekstværdier) og indstillinger vises som trappekurve ud fra de rå målinger,
+    // så der ikke tegnes gennemsnit mellem to tilstande
+    $enumOf = function (array $m): array {
+        $out = [];
+        foreach (json_decode((string)$m['enum_values'], true) ?: [] as $e) {
+            if (isset($e['value']) && is_numeric($e['value'])) {
+                $out[] = [(float)$e['value'], (string)($e['text'] ?? $e['value'])];
+            }
+        }
+        usort($out, fn($a, $b) => $a[0] <=> $b[0]);
+        return $out;
+    };
+    $steps = function (int $id) use ($pdo, $from, $meta): array {
+        $first = $pdo->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts < ? ORDER BY ts DESC LIMIT 1');
+        $first->execute([$id, $from]);
+        $st = $pdo->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts >= ? ORDER BY ts');
+        $st->execute([$id, $from]);
+        $out = [];
+        $prev = null;
+        if ($r = $first->fetch()) {
+            $out[] = [$from * 1000, (float)$r['value']];
+            $prev = (float)$r['value'];
+        }
+        $lastTs = null;
+        foreach ($st as $r) {
+            $v = (float)$r['value'];
+            $lastTs = (int)$r['ts'];
+            if ($v !== $prev) {
+                $out[] = [$lastTs * 1000, $v];
+                $prev = $v;
+            }
+        }
+        // Træk den seneste tilstand frem til nu
+        $now = $meta[$id]['value'] !== null ? (float)$meta[$id]['value'] : $prev;
+        if ($now !== null) {
+            $out[] = [time() * 1000, $now];
+        }
+        return $out;
+    };
+
     $series = [];
     foreach ($ids as $id) {
         if (!isset($meta[$id])) {
             continue;
         }
+        $enum = $meta[$id]['enum_values'] ? $enumOf($meta[$id]) : [];
+        $stepped = $mode === 'line' && ($enum || $meta[$id]['writable']);
         $series[] = [
-            'id'   => $id,
-            'name' => $meta[$id]['name'],
-            'unit' => $meta[$id]['unit'],
-            'data' => $data[$id],
+            'id'      => $id,
+            'name'    => $meta[$id]['name'],
+            'unit'    => $meta[$id]['unit'],
+            'enum'    => $enum ?: null,
+            'stepped' => $stepped,
+            'data'    => $stepped ? $steps($id) : $data[$id],
         ];
     }
     echo json_encode(['range' => $range, 'mode' => $mode, 'series' => $series], JSON_UNESCAPED_UNICODE);
