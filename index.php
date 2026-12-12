@@ -258,12 +258,25 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     </div>
     <div class="tiles">
       <?php foreach ($tiles as $t): ?>
-      <div class="tile"<?= $t['title'] ? ' title="' . h($t['title']) . '"' : '' ?>>
+      <div class="tile<?= $t['chart'] ? ' clickable' : '' ?>"<?= $t['chart'] ? ' role="button" tabindex="0" aria-expanded="false" data-key="' . h($t['key']) . '" data-chart="' . h($t['chart']) . '"' : '' ?> title="<?= h(trim(($t['title'] ? $t['title'] . ' · ' : '') . ($t['chart'] ? 'Klik for graf' : ''), ' ·')) ?>">
         <div class="label"><?= h($t['label']) ?></div>
         <div class="value"><?= h($t['value']) ?></div>
         <?php if ($t['sub'] !== ''): ?><div class="sub"><?= h($t['sub']) ?></div><?php endif; ?>
       </div>
       <?php endforeach; ?>
+    </div>
+    <div class="kf-chart" id="kf-chart" hidden>
+      <div class="row">
+        <h3 id="kf-chart-title"></h3>
+        <span class="ranges kf-ranges" role="group" aria-label="Periode for nøgletalsgraf">
+          <button type="button" data-kfrange="24h" class="on">24 timer</button>
+          <button type="button" data-kfrange="7d">7 dage</button>
+          <button type="button" data-kfrange="30d">30 dage</button>
+          <button type="button" data-kfrange="1y">1 år</button>
+          <button type="button" id="kf-chart-close" aria-label="Luk graf">✕</button>
+        </span>
+      </div>
+      <div class="chart"><canvas id="kf-canvas"></canvas></div>
     </div>
   </section>
   <?php endif; ?>

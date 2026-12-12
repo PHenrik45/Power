@@ -132,3 +132,14 @@ td.center { text-align: center; }
 }
 .searchbar input[type=search] { flex: 1; min-width: 240px; font-size: 15px; padding: 9px 12px; }
 #params { scroll-margin-top: 70px; }
+
+/* Klikbare nøgletal med graf */
+.keyfig .tile.clickable { cursor: pointer; border: 2px solid transparent; transition: border-color .15s; }
+.keyfig .tile.clickable:hover { border-color: var(--grid); }
+.keyfig .tile.clickable:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.keyfig .tile.clickable.on { border-color: var(--accent); }
+.kf-chart { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--grid); }
+.kf-chart .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.kf-chart h3 { margin: 0; font-size: 15px; }
+.kf-chart .ranges { margin: 0; }
+.kf-chart .chart { margin-top: 10px; }
