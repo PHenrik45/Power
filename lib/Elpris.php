@@ -602,43 +602,150 @@ function addition_kwh(array $points, int $seconds): ?array
     return null;
 }
 
-/** Samler alle nøgletal til toppen af oversigten. */
-function key_figures(array $points): array
+/* ---------------------------------------------------------------------------
+ * Valgfrie nøgletal: brugeren vælger parametre og beregnede tal + rækkefølge
+ * på siden "Alle parametre". Valget gemmes i Meta under 'noegletal_valg'.
+ *   'p:<id>' = parameter, 'k:<navn>' = beregnet nøgletal
+ * ------------------------------------------------------------------------- */
+
+const KEYFIG_COMPUTED = [
+    'tilskud' => 'Eltilskud seneste time / døgn',
+    'cop'     => 'COP seneste døgn',
+    'energi'  => 'Forbrug / produktion seneste døgn',
+    'pris'    => 'Pris for el seneste døgn',
+];
+
+function keyfig_default(array $points): array
+{
+    $sel = [];
+    foreach ([
+        find_point($points, 'ude_id', '/\bBT1\b|^ude|udetemp|outdoor/iu', ['°C']),
+        find_point($points, 'kompressor_id', '/kompressor.*frekv|compressor.*freq|frekvens|frequency/iu', ['Hz']),
+        find_point($points, 'fremloeb_id', '/\bBT2\b|fremløb|supply/iu', ['°C']),
+    ] as $id) {
+        if ($id !== null) {
+            $sel[] = 'p:' . $id;
+        }
+    }
+    foreach (array_keys(KEYFIG_COMPUTED) as $k) {
+        $sel[] = 'k:' . $k;
+    }
+    return $sel;
+}
+
+/** Rens en liste af nøgler: kun gyldige formater, kendte parametre, ingen dubletter. */
+function keyfig_clean(array $items, ?array $points = null): array
+{
+    $out = [];
+    foreach ($items as $it) {
+        $it = (string)$it;
+        if (preg_match('/^p:(\d+)$/', $it, $m)) {
+            if ($points !== null && !isset($points[(int)$m[1]])) {
+                continue;
+            }
+        } elseif (!preg_match('/^k:(\w+)$/', $it, $m) || !isset(KEYFIG_COMPUTED[$m[1]])) {
+            continue;
+        }
+        $out[$it] = true;
+    }
+    return array_slice(array_keys($out), 0, 40);
+}
+
+function keyfig_selection(array $points): array
+{
+    $saved = json_decode((string)meta_get('noegletal_valg'), true);
+    return is_array($saved) ? keyfig_clean($saved, $points) : keyfig_default($points);
+}
+
+/** Feltdata for de valgte nøgletal: [['label','value','sub','title'], ...] */
+function keyfig_tiles(array $points, array $selection): array
 {
     $day = 86400;
-    $ude  = find_point($points, 'ude_id', '/\bBT1\b|^ude|udetemp|outdoor/iu', ['°C']);
-    $frem = find_point($points, 'fremloeb_id', '/\bBT2\b|fremløb|supply/iu', ['°C']);
-    $komp = find_point($points, 'kompressor_id', '/kompressor.*frekv|compressor.*freq|frekvens|frequency/iu', ['Hz']);
-
-    $use  = counter_change(consumption_ids($points), $points, $day);
-    $prod = counter_change(production_ids($points), $points, $day);
-
-    // Pris: forbrug pr. time × timepris for de seneste 24 timer (inkl. den igangværende time)
-    $pris = null;
-    try {
-        $to = (intdiv(time(), 3600) + 1) * 3600;
-        $kr = 0.0;
-        $n = 0;
-        foreach (hourly_cost(consumption_ids($points), $points, $to - $day, $to) as $r) {
-            if ($r['kr'] !== null) {
-                $kr += $r['kr'];
-                $n++;
-            }
+    $nf = fn(?float $v, int $d = 1) => $v === null ? '–' : number_format($v, $d, ',', '.');
+    $cov = function (?array $x) use ($day): string {
+        $c = $x['covered'] ?? $x[1] ?? $day;
+        return $x && $c < $day - 900 ? ' · kun ' . max(1, (int)round($c / 3600)) . ' t data' : '';
+    };
+    $energy = null;
+    $energyOf = function () use (&$energy, $points, $day) {
+        if ($energy === null) {
+            $use  = counter_change(consumption_ids($points), $points, $day);
+            $prod = counter_change(production_ids($points), $points, $day);
+            $energy = [$use, $prod];
         }
-        $pris = $n ? $kr : null;
-    } catch (Throwable $e) {
-        error_log('key_figures pris: ' . $e->getMessage());
-    }
+        return $energy;
+    };
 
-    return [
-        'ude'       => $ude !== null ? ['id' => $ude, 'p' => $points[$ude], 'stats' => reading_stats($ude, $day)] : null,
-        'fremloeb'  => $frem !== null ? ['id' => $frem, 'p' => $points[$frem], 'stats' => reading_stats($frem, $day)] : null,
-        'kompressor'=> $komp !== null ? ['id' => $komp, 'p' => $points[$komp], 'stats' => reading_stats($komp, $day)] : null,
-        'tilskud_t' => addition_kwh($points, 3600),
-        'tilskud_d' => addition_kwh($points, $day),
-        'forbrug'   => $use,
-        'produktion'=> $prod,
-        'cop'       => $use && $prod && $use[0] > 0.05 ? $prod[0] / $use[0] : null,
-        'pris'      => $pris,
-    ];
+    $tiles = [];
+    foreach ($selection as $item) {
+        [$type, $key] = explode(':', $item, 2);
+        if ($type === 'p') {
+            $id = (int)$key;
+            $p = $points[$id] ?? null;
+            if (!$p) {
+                continue;
+            }
+            $sub = '';
+            if ($p['value'] !== null && empty($p['enum_values']) && !in_array($p['unit'], ['kWh', 'MWh'], true)) {
+                $s = reading_stats($id, $day);
+                if ($s) {
+                    $d = in_array($p['unit'], ['Hz', '%', 'DM', 'W'], true) ? 0 : 1;
+                    $sub = '24 t: ' . $nf($s['min'], $d) . ' – ' . $nf($s['max'], $d) . ' · gns. ' . $nf($s['avg'], $d);
+                }
+            }
+            $tiles[] = ['label' => $p['name'], 'value' => point_display($p), 'sub' => $sub, 'title' => "Id $id"];
+            continue;
+        }
+        switch ($key) {
+            case 'tilskud':
+                $t = addition_kwh($points, 3600);
+                $d = addition_kwh($points, $day);
+                $tiles[] = [
+                    'label' => KEYFIG_COMPUTED[$key],
+                    'value' => $nf($t['kwh'] ?? null, 2) . ' / ' . $nf($d['kwh'] ?? null) . ' kWh',
+                    'sub'   => $d ? $d['kilde'] . $cov($d) : 'ikke fundet – angiv id under noegletal i config.php',
+                    'title' => '',
+                ];
+                break;
+            case 'cop':
+                [$use, $prod] = $energyOf();
+                $tiles[] = [
+                    'label' => KEYFIG_COMPUTED[$key],
+                    'value' => $use && $prod && $use[0] > 0.05 ? $nf($prod[0] / $use[0], 2) : '–',
+                    'sub'   => 'produktion ÷ forbrug' . $cov($use),
+                    'title' => '',
+                ];
+                break;
+            case 'energi':
+                [$use, $prod] = $energyOf();
+                $tiles[] = [
+                    'label' => KEYFIG_COMPUTED[$key],
+                    'value' => $nf($use[0] ?? null) . ' / ' . $nf($prod[0] ?? null) . ' kWh',
+                    'sub'   => 'el ind / varme ud' . $cov($use),
+                    'title' => '',
+                ];
+                break;
+            case 'pris':
+                $kr = null;
+                try {
+                    $to = (intdiv(time(), 3600) + 1) * 3600;
+                    foreach (hourly_cost(consumption_ids($points), $points, $to - $day, $to) as $r) {
+                        if ($r['kr'] !== null) {
+                            $kr = ($kr ?? 0.0) + $r['kr'];
+                        }
+                    }
+                } catch (Throwable $e) {
+                    error_log('nøgletal pris: ' . $e->getMessage());
+                }
+                [$use] = $energyOf();
+                $tiles[] = [
+                    'label' => KEYFIG_COMPUTED[$key],
+                    'value' => $kr !== null ? $nf($kr, 2) . ' kr' : '–',
+                    'sub'   => $kr !== null && ($use[0] ?? 0) > 0 ? $nf($kr / $use[0], 2) . ' kr/kWh i snit' : 'inkl. moms, tariffer og afgifter',
+                    'title' => '',
+                ];
+                break;
+        }
+    }
+    return $tiles;
 }

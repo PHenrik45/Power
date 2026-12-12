@@ -57,7 +57,9 @@ return [
         'produktion_id' => null,   // pumpens afgivne varme (kWh), fx [varme, varmt vand]
     ],
 
-    // Nøgletal øverst på oversigten. null/udeladt = find automatisk ud fra navn.
+    // Hvilke nøgletal der vises og i hvilken rækkefølge, vælges på siden "Alle parametre".
+    // Her kan du (valgfrit) bestemme, hvilke parametre der bruges til standardvalget og til
+    // de beregnede tal (eltilskud). null/udeladt = find automatisk ud fra navn.
     'noegletal' => [
         'ude_id'         => null,   // udetemperatur (BT1)
         'fremloeb_id'    => null,   // fremløbstemperatur (BT2)

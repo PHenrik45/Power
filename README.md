@@ -51,3 +51,12 @@ Parametre med enheden kWh vises desuden som døgnforbrug (søjlediagram).
 
 Push til `main` uploader filerne via FTPS til `public_html/Web/Power/`
 (se `.github/workflows/deploy.yml`). `config.php` uploades aldrig.
+
+## Nøgletal
+
+Øverst på oversigten. Vælg parametre og beregnede tal (eltilskud, COP, forbrug/produktion,
+pris – alle for seneste døgn) samt rækkefølge under **Alle parametre → Nøgletal på oversigten**.
+Valget gemmes i databasen (Meta-tabellen, nøgle `noegletal_valg`). Er der ikke gemt noget,
+vises et standardvalg. `'noegletal'` i `config.php` bruges kun til at vælge, hvilke parametre
+der ligger bag de beregnede tal (fx eltilskud).
+
