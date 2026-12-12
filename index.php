@@ -193,16 +193,15 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
       <h2>Nøgletal på oversigten</h2>
       <span>
         <button type="button" class="btn" id="kf-default">Standardvalg</button>
-        <button type="button" class="btn primary" id="kf-save">Gem</button>
       </span>
     </div>
-    <p class="hint">Sæt flueben ud for de parametre i tabellen nedenfor, du vil se i toppen af oversigten. Ret rækkefølgen med pilene. Husk at trykke <strong>Gem</strong>.</p>
+    <p class="hint">Klik <strong>+ Vis</strong> ud for en parameter i listen nedenfor for at få den med i toppen af oversigten – klik igen for at fjerne den. Ret rækkefølgen med pilene. Ændringer gemmes med det samme.</p>
     <ol id="kf-list" class="kf-list"></ol>
     <p class="hint" id="kf-status"></p>
     <h3>Beregnede nøgletal</h3>
     <div class="kf-computed">
       <?php foreach (KEYFIG_COMPUTED as $k => $l): ?>
-        <label><input type="checkbox" class="kf-check" data-key="k:<?= h($k) ?>"> <?= h($l) ?></label>
+        <span class="kf-computed-item"><button type="button" class="kf-toggle" data-key="k:<?= h($k) ?>">+ Vis</button> <?= h($l) ?></span>
       <?php endforeach; ?>
     </div>
     <script type="application/json" id="kf-data"><?= json_encode(['selection' => $kfSel, 'default' => keyfig_default($points), 'labels' => $kfLabels], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
@@ -211,12 +210,15 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
   <section class="card">
     <div class="row">
       <h2>Alle parametre (<?= count($points) ?>)</h2>
-      <input type="search" id="filter" placeholder="Søg navn eller id …">
+      <span class="row" style="gap:12px">
+        <label class="hint"><input type="checkbox" id="only-selected"> Vis kun valgte</label>
+        <input type="search" id="filter" placeholder="Søg navn eller id …">
+      </span>
     </div>
     <p class="hint">Brug id'erne i <code>'visning'</code> i config.php for selv at vælge, hvad der vises på oversigten.</p>
     <div class="tablewrap">
     <table id="params">
-      <thead><tr><th title="Vis i nøgletal">Nøgletal</th><th>Id</th><th>Navn</th><th>Kategori</th><th>Værdi</th><th>Sektion</th></tr></thead>
+      <thead><tr><th>I nøgletal</th><th>Id</th><th>Navn</th><th>Kategori</th><th>Værdi</th><th>Sektion</th></tr></thead>
       <tbody>
       <?php
       $where = [];
@@ -226,8 +228,8 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
           }
       }
       foreach ($points as $id => $p): ?>
-        <tr>
-          <td class="center"><input type="checkbox" class="kf-check" data-key="p:<?= (int)$id ?>" aria-label="Vis <?= h($p['name']) ?> i nøgletal"></td>
+        <tr data-key="p:<?= (int)$id ?>">
+          <td><button type="button" class="kf-toggle" data-key="p:<?= (int)$id ?>" aria-label="Vis <?= h($p['name']) ?> i nøgletal">+ Vis</button></td>
           <td class="num"><?= (int)$id ?></td>
           <td><?= h($p['name']) ?><?= $p['writable'] ? ' <span class="tag">indstilling</span>' : '' ?></td>
           <td><?= h($p['category']) ?></td>

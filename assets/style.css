@@ -118,3 +118,11 @@ td.num { text-align: right; }
 .kf-computed { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 td.center { text-align: center; }
 #params td.num:nth-child(2) { text-align: left; }
+.kf-toggle {
+  font: inherit; font-size: 12px; white-space: nowrap; min-width: 72px; padding: 3px 10px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--grid); background: var(--card); color: var(--muted);
+}
+.kf-toggle:hover { border-color: var(--accent); color: var(--accent); }
+.kf-toggle.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+#params tr.selected td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.kf-computed-item { display: inline-flex; align-items: center; gap: 6px; }
