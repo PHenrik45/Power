@@ -181,7 +181,32 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     <?php endif; ?>
   </section>
 
-<?php elseif ($side === 'alle'): ?>
+<?php elseif ($side === 'alle'):
+    $kfSel = keyfig_selection($points);
+    $kfLabels = [];
+    foreach (KEYFIG_COMPUTED as $k => $l) { $kfLabels['k:' . $k] = $l; }
+    foreach ($points as $id => $p) { $kfLabels['p:' . $id] = $p['name']; }
+?>
+
+  <section class="card" id="noegletal">
+    <div class="row">
+      <h2>Nøgletal på oversigten</h2>
+      <span>
+        <button type="button" class="btn" id="kf-default">Standardvalg</button>
+        <button type="button" class="btn primary" id="kf-save">Gem</button>
+      </span>
+    </div>
+    <p class="hint">Sæt flueben ud for de parametre i tabellen nedenfor, du vil se i toppen af oversigten. Ret rækkefølgen med pilene. Husk at trykke <strong>Gem</strong>.</p>
+    <ol id="kf-list" class="kf-list"></ol>
+    <p class="hint" id="kf-status"></p>
+    <h3>Beregnede nøgletal</h3>
+    <div class="kf-computed">
+      <?php foreach (KEYFIG_COMPUTED as $k => $l): ?>
+        <label><input type="checkbox" class="kf-check" data-key="k:<?= h($k) ?>"> <?= h($l) ?></label>
+      <?php endforeach; ?>
+    </div>
+    <script type="application/json" id="kf-data"><?= json_encode(['selection' => $kfSel, 'default' => keyfig_default($points), 'labels' => $kfLabels], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
+  </section>
 
   <section class="card">
     <div class="row">
@@ -191,7 +216,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     <p class="hint">Brug id'erne i <code>'visning'</code> i config.php for selv at vælge, hvad der vises på oversigten.</p>
     <div class="tablewrap">
     <table id="params">
-      <thead><tr><th>Id</th><th>Navn</th><th>Kategori</th><th>Værdi</th><th>Sektion</th></tr></thead>
+      <thead><tr><th title="Vis i nøgletal">Nøgletal</th><th>Id</th><th>Navn</th><th>Kategori</th><th>Værdi</th><th>Sektion</th></tr></thead>
       <tbody>
       <?php
       $where = [];
@@ -202,6 +227,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
       }
       foreach ($points as $id => $p): ?>
         <tr>
+          <td class="center"><input type="checkbox" class="kf-check" data-key="p:<?= (int)$id ?>" aria-label="Vis <?= h($p['name']) ?> i nøgletal"></td>
           <td class="num"><?= (int)$id ?></td>
           <td><?= h($p['name']) ?><?= $p['writable'] ? ' <span class="tag">indstilling</span>' : '' ?></td>
           <td><?= h($p['category']) ?></td>
@@ -215,56 +241,24 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
   </section>
 
 <?php else:
-    $kf = [];
-    try { $kf = key_figures($points); } catch (Throwable $e) { error_log('nøgletal: ' . $e->getMessage()); }
-    $nf = fn(?float $v, int $d = 1) => $v === null ? '–' : number_format($v, $d, ',', '.');
-    // "(seneste 3 t)" hvis data ikke dækker hele perioden endnu
-    $cov = function (?array $x, int $full): string {
-        if (!$x || ($x['covered'] ?? $x[1] ?? $full) >= $full - 900) { return ''; }
-        $c = $x['covered'] ?? $x[1];
-        return ' · kun ' . max(1, (int)round($c / 3600)) . ' t data';
-    };
+    $tiles = [];
+    try { $tiles = keyfig_tiles($points, keyfig_selection($points)); } catch (Throwable $e) { error_log('nøgletal: ' . $e->getMessage()); }
 ?>
 
-  <?php if ($kf): ?>
+  <?php if ($tiles): ?>
   <section class="card keyfig">
-    <h2>Nøgletal</h2>
+    <div class="row">
+      <h2>Nøgletal</h2>
+      <a class="hint" href="?side=alle#noegletal">Vælg nøgletal</a>
+    </div>
     <div class="tiles">
-      <div class="tile">
-        <div class="label">Udetemperatur</div>
-        <div class="value"><?= $kf['ude'] ? $nf((float)$kf['ude']['p']['value']) . ' °C' : '–' ?></div>
-        <?php if ($kf['ude']['stats'] ?? null): ?><div class="sub">24 t: <?= $nf($kf['ude']['stats']['min']) ?> til <?= $nf($kf['ude']['stats']['max']) ?> °C</div><?php endif; ?>
+      <?php foreach ($tiles as $t): ?>
+      <div class="tile"<?= $t['title'] ? ' title="' . h($t['title']) . '"' : '' ?>>
+        <div class="label"><?= h($t['label']) ?></div>
+        <div class="value"><?= h($t['value']) ?></div>
+        <?php if ($t['sub'] !== ''): ?><div class="sub"><?= h($t['sub']) ?></div><?php endif; ?>
       </div>
-      <div class="tile">
-        <div class="label">Kompressorfrekvens</div>
-        <div class="value"><?= $kf['kompressor'] ? $nf((float)$kf['kompressor']['p']['value'], 0) . ' Hz' : '–' ?></div>
-        <?php if ($kf['kompressor']['stats'] ?? null): ?><div class="sub">24 t: maks <?= $nf($kf['kompressor']['stats']['max'], 0) ?> · gns. <?= $nf($kf['kompressor']['stats']['avg'], 0) ?> Hz</div><?php endif; ?>
-      </div>
-      <div class="tile">
-        <div class="label">Fremløbstemperatur</div>
-        <div class="value"><?= $kf['fremloeb'] ? $nf((float)$kf['fremloeb']['p']['value']) . ' °C' : '–' ?></div>
-        <?php if ($kf['fremloeb']['stats'] ?? null): ?><div class="sub">24 t: maks <?= $nf($kf['fremloeb']['stats']['max']) ?> · gns. <?= $nf($kf['fremloeb']['stats']['avg']) ?> °C</div><?php endif; ?>
-      </div>
-      <div class="tile" title="<?= h($kf['tilskud_d']['kilde'] ?? 'Ingen tilskuds-parameter fundet') ?>">
-        <div class="label">Eltilskud seneste time / døgn</div>
-        <div class="value"><?= $nf($kf['tilskud_t']['kwh'] ?? null, 2) ?> / <?= $nf($kf['tilskud_d']['kwh'] ?? null) ?> kWh</div>
-        <div class="sub"><?= $kf['tilskud_d'] ? h($kf['tilskud_d']['kilde']) . $cov($kf['tilskud_d'], 86400) : 'ikke fundet – angiv id under noegletal i config.php' ?></div>
-      </div>
-      <div class="tile">
-        <div class="label">COP seneste døgn</div>
-        <div class="value"><?= $nf($kf['cop'], 2) ?></div>
-        <div class="sub">produktion ÷ forbrug<?= $cov($kf['forbrug'], 86400) ?></div>
-      </div>
-      <div class="tile">
-        <div class="label">Forbrug / produktion seneste døgn</div>
-        <div class="value"><?= $nf($kf['forbrug'][0] ?? null) ?> / <?= $nf($kf['produktion'][0] ?? null) ?> kWh</div>
-        <div class="sub">el ind / varme ud<?= $cov($kf['forbrug'], 86400) ?></div>
-      </div>
-      <div class="tile">
-        <div class="label">Pris for el seneste døgn</div>
-        <div class="value"><?= $kf['pris'] !== null ? $nf($kf['pris'], 2) . ' kr' : '–' ?></div>
-        <div class="sub"><?= $kf['pris'] !== null && ($kf['forbrug'][0] ?? 0) > 0 ? $nf($kf['pris'] / $kf['forbrug'][0], 2) . ' kr/kWh i snit' : 'inkl. moms, tariffer og afgifter' ?></div>
-      </div>
+      <?php endforeach; ?>
     </div>
   </section>
   <?php endif; ?>

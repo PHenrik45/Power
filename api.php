@@ -10,6 +10,39 @@ require_login();
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
+// Gem valg af nøgletal (fra siden "Alle parametre")
+if (($_GET['mode'] ?? '') === 'settings') {
+    require __DIR__ . '/lib/Elpris.php';
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['error' => 'Kun POST']);
+        exit;
+    }
+    // Kun fra sidens egen side (beskytter mod at andre sites gemmer på dine vegne)
+    $origin = $_SERVER['HTTP_ORIGIN'] ?? $_SERVER['HTTP_REFERER'] ?? '';
+    if ($origin !== '' && parse_url($origin, PHP_URL_HOST) !== parse_url('http://' . ($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST)) {
+        http_response_code(403);
+        echo json_encode(['error' => 'Forkert oprindelse']);
+        exit;
+    }
+    try {
+        $in = json_decode((string)file_get_contents('php://input'), true);
+        if (!is_array($in) || !isset($in['noegletal']) || !is_array($in['noegletal'])) {
+            http_response_code(400);
+            echo json_encode(['error' => 'Ugyldige data']);
+            exit;
+        }
+        $sel = keyfig_clean($in['noegletal'], load_points());
+        meta_set('noegletal_valg', json_encode($sel));
+        echo json_encode(['ok' => true, 'noegletal' => $sel]);
+    } catch (Throwable $e) {
+        http_response_code(500);
+        error_log('api.php settings: ' . $e->getMessage());
+        echo json_encode(['error' => 'Databasefejl']);
+    }
+    exit;
+}
+
 if (in_array($_GET['mode'] ?? '', ['cost', 'energy'], true)) {
     require __DIR__ . '/lib/Elpris.php';
     try {

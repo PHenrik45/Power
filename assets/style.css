@@ -97,3 +97,24 @@ td.num { text-align: right; }
 .legend-hint { margin: 0 0 0 8px; }
 .tile .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
 .keyfig .tiles { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.btn {
+  font: inherit; font-size: 13px; padding: 6px 14px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--grid); background: var(--card); color: var(--text);
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.kf-list { margin: 8px 0; padding-left: 0; list-style: none; counter-reset: kf; }
+.kf-list li {
+  counter-increment: kf; display: flex; align-items: center; gap: 8px;
+  padding: 6px 8px; border: 1px solid var(--grid); border-radius: 6px; margin-bottom: 4px; background: var(--bg);
+}
+.kf-list li::before { content: counter(kf) "."; color: var(--muted); width: 1.6em; font-variant-numeric: tabular-nums; }
+.kf-list li .name { flex: 1; }
+.kf-list li .kind { font-size: 11px; color: var(--muted); }
+.kf-list li button {
+  font: inherit; width: 28px; height: 28px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--grid); background: var(--card); color: var(--text);
+}
+.kf-list li button:disabled { opacity: .3; cursor: default; }
+.kf-computed { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+td.center { text-align: center; }
+#params td.num:nth-child(2) { text-align: left; }

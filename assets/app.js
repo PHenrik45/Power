@@ -10,7 +10,88 @@
         tr.style.display = !q || tr.textContent.toLowerCase().indexOf(q) !== -1 ? '' : 'none';
       });
     });
+    initKeyfigEditor();
     return;
+  }
+
+  // --- Valg og rækkefølge af nøgletal (siden "Alle parametre") ---
+  function initKeyfigEditor() {
+    var dataEl = document.getElementById('kf-data');
+    if (!dataEl) return;
+    var data = JSON.parse(dataEl.textContent);
+    var sel = data.selection.slice();
+    var list = document.getElementById('kf-list');
+    var status = document.getElementById('kf-status');
+    var dirty = false;
+
+    function setStatus(t, warn) { status.textContent = t; status.classList.toggle('warn', !!warn); }
+    function changed() { dirty = true; setStatus('Ikke gemt endnu.', true); render(); }
+
+    function render() {
+      list.innerHTML = '';
+      sel.forEach(function (key, i) {
+        var li = document.createElement('li');
+        var name = document.createElement('span');
+        name.className = 'name';
+        name.textContent = data.labels[key] || key;
+        var kind = document.createElement('span');
+        kind.className = 'kind';
+        kind.textContent = key.charAt(0) === 'k' ? 'beregnet' : 'id ' + key.slice(2);
+        li.appendChild(name);
+        li.appendChild(kind);
+        [['▲', 'Flyt op', -1], ['▼', 'Flyt ned', 1], ['✕', 'Fjern', 0]].forEach(function (b) {
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = b[0];
+          btn.title = b[1];
+          btn.setAttribute('aria-label', b[1] + ': ' + name.textContent);
+          if ((b[2] === -1 && i === 0) || (b[2] === 1 && i === sel.length - 1)) btn.disabled = true;
+          btn.addEventListener('click', function () {
+            if (b[2] === 0) { sel.splice(i, 1); }
+            else { var j = i + b[2]; var t = sel[i]; sel[i] = sel[j]; sel[j] = t; }
+            changed();
+          });
+          li.appendChild(btn);
+        });
+        list.appendChild(li);
+      });
+      if (!sel.length) {
+        var li = document.createElement('li');
+        li.textContent = 'Ingen nøgletal valgt – kortet skjules på oversigten.';
+        list.appendChild(li);
+      }
+      document.querySelectorAll('.kf-check').forEach(function (cb) { cb.checked = sel.indexOf(cb.dataset.key) !== -1; });
+    }
+
+    document.querySelectorAll('.kf-check').forEach(function (cb) {
+      cb.addEventListener('change', function () {
+        var k = cb.dataset.key, i = sel.indexOf(k);
+        if (cb.checked && i === -1) sel.push(k);
+        if (!cb.checked && i !== -1) sel.splice(i, 1);
+        changed();
+      });
+    });
+
+    document.getElementById('kf-default').addEventListener('click', function () {
+      sel = data.default.slice();
+      changed();
+    });
+
+    document.getElementById('kf-save').addEventListener('click', function () {
+      setStatus('Gemmer …');
+      fetch('api.php?mode=settings', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ noegletal: sel }),
+      })
+        .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; }); })
+        .then(function (j) { sel = j.noegletal; dirty = false; render(); setStatus('Gemt – vises på oversigten.'); })
+        .catch(function (e) { setStatus('Kunne ikke gemme: ' + e.message, true); });
+    });
+
+    window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+    render();
   }
 
   if (typeof Chart === 'undefined') return;
