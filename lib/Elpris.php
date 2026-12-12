@@ -471,3 +471,146 @@ function group_cost(array $hourly, string $gran): array
     }
     return $res;
 }
+
+/* ---------------------------------------------------------------------------
+ * Nøgletal (rullende seneste time / seneste 24 timer)
+ * ------------------------------------------------------------------------- */
+
+/** Første ikke-skrivbare parameter hvis navn matcher $re (og evt. enhed). Kan overstyres i config 'noegletal'. */
+function find_point(array $points, string $cfgKey, string $re, ?array $units = null): ?int
+{
+    $cfgId = (cfg('noegletal') ?? [])[$cfgKey] ?? null;
+    if ($cfgId !== null && $cfgId !== '' && isset($points[(int)$cfgId])) {
+        return (int)$cfgId;
+    }
+    foreach ($points as $id => $p) {
+        if ($p['writable'] || $p['value'] === null) {
+            continue;
+        }
+        if ($units !== null && !in_array($p['unit'], $units, true)) {
+            continue;
+        }
+        if (preg_match($re, $p['name'])) {
+            return (int)$id;
+        }
+    }
+    return null;
+}
+
+/**
+ * Stigning i akkumulerede tællere over de seneste $seconds sekunder (fra rå målinger).
+ * Returnerer [kWh, dækket_sekunder] eller null hvis ingen data.
+ */
+function counter_change(array $ids, array $points, int $seconds): ?array
+{
+    if (!$ids) {
+        return null;
+    }
+    $now = time();
+    $sum = 0.0;
+    $covered = $seconds;
+    $found = false;
+    $latest = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE parameter_id = ? ORDER BY ts DESC LIMIT 1');
+    $before = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts <= ? ORDER BY ts DESC LIMIT 1');
+    $after  = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts > ? ORDER BY ts ASC LIMIT 1');
+    foreach ($ids as $id) {
+        $latest->execute([$id]);
+        $l = $latest->fetch();
+        if (!$l) {
+            continue;
+        }
+        $before->execute([$id, $now - $seconds]);
+        $b = $before->fetch();
+        if (!$b) {
+            // Data dækker ikke hele perioden: brug første måling i perioden
+            $after->execute([$id, $now - $seconds]);
+            $b = $after->fetch();
+            if (!$b) {
+                continue;
+            }
+            $covered = min($covered, $now - (int)$b['ts']);
+        }
+        $f = ($points[$id]['unit'] ?? '') === 'MWh' ? 1000 : 1;
+        $d = ((float)$l['value'] - (float)$b['value']) * $f;
+        if ($d >= 0) {
+            $sum += $d;
+            $found = true;
+        }
+    }
+    return $found ? [$sum, $covered] : null;
+}
+
+/** Gennemsnit, maks og min af en måling over de seneste $seconds sekunder. */
+function reading_stats(int $id, int $seconds): ?array
+{
+    $st = db()->prepare('SELECT AVG(value) a, MAX(value) mx, MIN(value) mn, MIN(ts) t0, COUNT(*) n FROM ' . t('Readings') . '
+        WHERE parameter_id = ? AND ts >= ?');
+    $st->execute([$id, time() - $seconds]);
+    $r = $st->fetch();
+    return $r && (int)$r['n'] > 0
+        ? ['avg' => (float)$r['a'], 'max' => (float)$r['mx'], 'min' => (float)$r['mn'], 'covered' => time() - (int)$r['t0']]
+        : null;
+}
+
+/** Eltilskud i kWh over de seneste $seconds: fra kWh-tæller, ellers ud fra gennemsnitlig effekt. */
+function addition_kwh(array $points, int $seconds): ?array
+{
+    $re = '/tilskud|additional|el-?patron|ekstra ?varme|add\.? ?heat|immersion|elvarme/iu';
+    $counter = find_point($points, 'tilskud_kwh_id', $re, ['kWh', 'MWh']);
+    if ($counter !== null) {
+        $c = counter_change([$counter], $points, $seconds);
+        return $c ? ['kwh' => $c[0], 'covered' => $c[1], 'kilde' => $points[$counter]['name']] : null;
+    }
+    $power = find_point($points, 'tilskud_id', $re, ['kW', 'W']);
+    if ($power !== null) {
+        $s = reading_stats($power, $seconds);
+        if (!$s) {
+            return null;
+        }
+        $kw = $points[$power]['unit'] === 'W' ? $s['avg'] / 1000 : $s['avg'];
+        $hours = min($seconds, $s['covered']) / 3600;
+        return ['kwh' => $kw * $hours, 'covered' => min($seconds, $s['covered']), 'kilde' => $points[$power]['name'] . ' (gns. effekt)'];
+    }
+    return null;
+}
+
+/** Samler alle nøgletal til toppen af oversigten. */
+function key_figures(array $points): array
+{
+    $day = 86400;
+    $ude  = find_point($points, 'ude_id', '/\bBT1\b|^ude|udetemp|outdoor/iu', ['°C']);
+    $frem = find_point($points, 'fremloeb_id', '/\bBT2\b|fremløb|supply/iu', ['°C']);
+    $komp = find_point($points, 'kompressor_id', '/kompressor.*frekv|compressor.*freq|frekvens|frequency/iu', ['Hz']);
+
+    $use  = counter_change(consumption_ids($points), $points, $day);
+    $prod = counter_change(production_ids($points), $points, $day);
+
+    // Pris: forbrug pr. time × timepris for de seneste 24 timer (inkl. den igangværende time)
+    $pris = null;
+    try {
+        $to = (intdiv(time(), 3600) + 1) * 3600;
+        $kr = 0.0;
+        $n = 0;
+        foreach (hourly_cost(consumption_ids($points), $points, $to - $day, $to) as $r) {
+            if ($r['kr'] !== null) {
+                $kr += $r['kr'];
+                $n++;
+            }
+        }
+        $pris = $n ? $kr : null;
+    } catch (Throwable $e) {
+        error_log('key_figures pris: ' . $e->getMessage());
+    }
+
+    return [
+        'ude'       => $ude !== null ? ['id' => $ude, 'p' => $points[$ude], 'stats' => reading_stats($ude, $day)] : null,
+        'fremloeb'  => $frem !== null ? ['id' => $frem, 'p' => $points[$frem], 'stats' => reading_stats($frem, $day)] : null,
+        'kompressor'=> $komp !== null ? ['id' => $komp, 'p' => $points[$komp], 'stats' => reading_stats($komp, $day)] : null,
+        'tilskud_t' => addition_kwh($points, 3600),
+        'tilskud_d' => addition_kwh($points, $day),
+        'forbrug'   => $use,
+        'produktion'=> $prod,
+        'cop'       => $use && $prod && $use[0] > 0.05 ? $prod[0] / $use[0] : null,
+        'pris'      => $pris,
+    ];
+}
