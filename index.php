@@ -188,12 +188,6 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     foreach ($points as $id => $p) { $kfLabels['p:' . $id] = $p['name']; }
 ?>
 
-  <div class="searchbar" role="search">
-    <input type="search" id="filter" placeholder="Søg i parametre – navn, id, kategori eller værdi …" aria-label="Søg i parametre" autofocus>
-    <label class="hint"><input type="checkbox" id="only-selected"> Vis kun valgte</label>
-    <span class="hint" id="filter-count"></span>
-  </div>
-
   <section class="card" id="noegletal">
     <div class="row">
       <h2>Nøgletal på oversigten</h2>
@@ -212,6 +206,12 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     </div>
     <script type="application/json" id="kf-data"><?= json_encode(['selection' => $kfSel, 'default' => keyfig_default($points), 'labels' => $kfLabels], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
   </section>
+
+  <div class="searchbar" role="search">
+    <input type="search" id="filter" placeholder="Søg i parametre – navn, id, kategori eller værdi …" aria-label="Søg i parametre">
+    <label class="hint"><input type="checkbox" id="only-selected"> Vis kun valgte</label>
+    <span class="hint" id="filter-count"></span>
+  </div>
 
   <section class="card">
     <div class="row">
