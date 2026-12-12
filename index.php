@@ -248,7 +248,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
       <div class="tile" title="<?= h($kf['tilskud_d']['kilde'] ?? 'Ingen tilskuds-parameter fundet') ?>">
         <div class="label">Eltilskud seneste time / døgn</div>
         <div class="value"><?= $nf($kf['tilskud_t']['kwh'] ?? null, 2) ?> / <?= $nf($kf['tilskud_d']['kwh'] ?? null) ?> kWh</div>
-        <div class="sub"><?= $kf['tilskud_d'] ? 'tilskudsvarme' . $cov($kf['tilskud_d'], 86400) : 'ikke fundet' ?></div>
+        <div class="sub"><?= $kf['tilskud_d'] ? h($kf['tilskud_d']['kilde']) . $cov($kf['tilskud_d'], 86400) : 'ikke fundet – angiv id under noegletal i config.php' ?></div>
       </div>
       <div class="tile">
         <div class="label">COP seneste døgn</div>
