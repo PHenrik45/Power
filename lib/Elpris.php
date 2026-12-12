@@ -476,13 +476,15 @@ function group_cost(array $hourly, string $gran): array
  * Nøgletal (rullende seneste time / seneste 24 timer)
  * ------------------------------------------------------------------------- */
 
-/** Første ikke-skrivbare parameter hvis navn matcher $re (og evt. enhed). Kan overstyres i config 'noegletal'. */
-function find_point(array $points, string $cfgKey, string $re, ?array $units = null): ?int
+/**
+ * Kandidater (ikke-skrivbare parametre hvis navn matcher $re og evt. enhed), bedste først.
+ * Parametre for grænser/indstillinger (maks, indstillet, begrænsning …) springes over,
+ * og navne med "aktuel"/"current" foretrækkes.
+ */
+function find_points(array $points, string $re, ?array $units = null): array
 {
-    $cfgId = (cfg('noegletal') ?? [])[$cfgKey] ?? null;
-    if ($cfgId !== null && $cfgId !== '' && isset($points[(int)$cfgId])) {
-        return (int)$cfgId;
-    }
+    $skip = '/\bmaks|\bmax|\bmin\b|indstil|setpunkt|set ?point|grænse|limit|begræns|blokering|tilladt|allowed|sikring|fuse|trin|step/iu';
+    $good = [];
     foreach ($points as $id => $p) {
         if ($p['writable'] || $p['value'] === null) {
             continue;
@@ -490,11 +492,23 @@ function find_point(array $points, string $cfgKey, string $re, ?array $units = n
         if ($units !== null && !in_array($p['unit'], $units, true)) {
             continue;
         }
-        if (preg_match($re, $p['name'])) {
-            return (int)$id;
+        if (preg_match($re, $p['name']) && !preg_match($skip, $p['name'])) {
+            $good[] = (int)$id;
         }
     }
-    return null;
+    usort($good, fn($a, $b) => (int)!preg_match('/aktuel|current|actual|\bnu\b/iu', $points[$a]['name'])
+        <=> (int)!preg_match('/aktuel|current|actual|\bnu\b/iu', $points[$b]['name']));
+    return $good;
+}
+
+/** Første kandidat – eller id fra config 'noegletal'. */
+function find_point(array $points, string $cfgKey, string $re, ?array $units = null): ?int
+{
+    $cfgId = (cfg('noegletal') ?? [])[$cfgKey] ?? null;
+    if ($cfgId !== null && $cfgId !== '' && isset($points[(int)$cfgId])) {
+        return (int)$cfgId;
+    }
+    return find_points($points, $re, $units)[0] ?? null;
 }
 
 /**
@@ -555,21 +569,35 @@ function reading_stats(int $id, int $seconds): ?array
 /** Eltilskud i kWh over de seneste $seconds: fra kWh-tæller, ellers ud fra gennemsnitlig effekt. */
 function addition_kwh(array $points, int $seconds): ?array
 {
-    $re = '/tilskud|additional|el-?patron|ekstra ?varme|add\.? ?heat|immersion|elvarme/iu';
-    $counter = find_point($points, 'tilskud_kwh_id', $re, ['kWh', 'MWh']);
-    if ($counter !== null) {
+    $re  = '/tilskud|additional|el-?patron|ekstra ?varme|add\.? ?heat|immersion|elvarme/iu';
+    $cfg = cfg('noegletal') ?? [];
+
+    // 1) kWh-tæller (fra config eller fundet automatisk)
+    $counters = !empty($cfg['tilskud_kwh_id']) && isset($points[(int)$cfg['tilskud_kwh_id']])
+        ? [(int)$cfg['tilskud_kwh_id']] : find_points($points, $re, ['kWh', 'MWh']);
+    foreach ($counters as $counter) {
         $c = counter_change([$counter], $points, $seconds);
-        return $c ? ['kwh' => $c[0], 'covered' => $c[1], 'kilde' => $points[$counter]['name']] : null;
+        if ($c) {
+            return ['kwh' => $c[0], 'covered' => $c[1], 'kilde' => $points[$counter]['name'] . " ($counter)"];
+        }
     }
-    $power = find_point($points, 'tilskud_id', $re, ['kW', 'W']);
-    if ($power !== null) {
+
+    // 2) effekt × tid. Uden config springes parametre over, der har stået på samme værdi
+    //    (> 0) hele døgnet – det er typisk en indstillet maks.-effekt, ikke det faktiske tilskud.
+    $fromCfg = !empty($cfg['tilskud_id']) && isset($points[(int)$cfg['tilskud_id']]);
+    $powers = $fromCfg ? [(int)$cfg['tilskud_id']] : find_points($points, $re, ['kW', 'W']);
+    foreach ($powers as $power) {
+        $day = reading_stats($power, 86400);
+        if (!$fromCfg && $day && $day['avg'] > 0 && $day['max'] - $day['min'] < 1e-6 && $day['covered'] > 6 * 3600) {
+            continue;
+        }
         $s = reading_stats($power, $seconds);
         if (!$s) {
-            return null;
+            continue;
         }
         $kw = $points[$power]['unit'] === 'W' ? $s['avg'] / 1000 : $s['avg'];
-        $hours = min($seconds, $s['covered']) / 3600;
-        return ['kwh' => $kw * $hours, 'covered' => min($seconds, $s['covered']), 'kilde' => $points[$power]['name'] . ' (gns. effekt)'];
+        $covered = min($seconds, $s['covered']);
+        return ['kwh' => $kw * $covered / 3600, 'covered' => $covered, 'kilde' => $points[$power]['name'] . " ($power) – gns. effekt"];
     }
     return null;
 }
