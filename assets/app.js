@@ -4,28 +4,58 @@
   // --- Filter på "Alle parametre" ---
   var filter = document.getElementById('filter');
   if (filter) {
-    filter.addEventListener('input', function () {
+    var onlySel = document.getElementById('only-selected');
+    var applyFilter = function () {
       var q = filter.value.trim().toLowerCase();
+      var only = onlySel && onlySel.checked;
       document.querySelectorAll('#params tbody tr').forEach(function (tr) {
-        tr.style.display = !q || tr.textContent.toLowerCase().indexOf(q) !== -1 ? '' : 'none';
+        var ok = (!q || tr.textContent.toLowerCase().indexOf(q) !== -1) && (!only || tr.classList.contains('selected'));
+        tr.style.display = ok ? '' : 'none';
       });
-    });
-    initKeyfigEditor();
+    };
+    filter.addEventListener('input', applyFilter);
+    if (onlySel) onlySel.addEventListener('change', applyFilter);
+    initKeyfigEditor(applyFilter);
     return;
   }
 
-  // --- Valg og rækkefølge af nøgletal (siden "Alle parametre") ---
-  function initKeyfigEditor() {
+  // --- Valg og rækkefølge af nøgletal (siden "Alle parametre") – gemmes med det samme ---
+  function initKeyfigEditor(onChange) {
     var dataEl = document.getElementById('kf-data');
     if (!dataEl) return;
     var data = JSON.parse(dataEl.textContent);
     var sel = data.selection.slice();
     var list = document.getElementById('kf-list');
     var status = document.getElementById('kf-status');
-    var dirty = false;
+    var saveTimer = null, pending = false;
 
     function setStatus(t, warn) { status.textContent = t; status.classList.toggle('warn', !!warn); }
-    function changed() { dirty = true; setStatus('Ikke gemt endnu.', true); render(); }
+
+    function save() {
+      clearTimeout(saveTimer);
+      pending = true;
+      setStatus('Gemmer …');
+      saveTimer = setTimeout(function () {
+        var sending = sel.slice();
+        fetch('api.php?mode=settings', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ noegletal: sending }),
+        })
+          .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; }); })
+          .then(function () { pending = false; setStatus('Gemt ✓'); })
+          .catch(function (e) { pending = false; setStatus('Kunne ikke gemme: ' + e.message + ' – prøv igen.', true); });
+      }, 400);
+    }
+
+    function changed() { render(); save(); }
+
+    function toggle(key) {
+      var i = sel.indexOf(key);
+      if (i === -1) sel.push(key); else sel.splice(i, 1);
+      changed();
+    }
 
     function render() {
       list.innerHTML = '';
@@ -60,37 +90,28 @@
         li.textContent = 'Ingen nøgletal valgt – kortet skjules på oversigten.';
         list.appendChild(li);
       }
-      document.querySelectorAll('.kf-check').forEach(function (cb) { cb.checked = sel.indexOf(cb.dataset.key) !== -1; });
+      // Knapper i listen: "+ Vis" eller "✓ Nr. 3"
+      document.querySelectorAll('.kf-toggle').forEach(function (btn) {
+        var pos = sel.indexOf(btn.dataset.key);
+        var on = pos !== -1;
+        btn.classList.toggle('on', on);
+        btn.textContent = on ? '✓ Nr. ' + (pos + 1) : '+ Vis';
+        btn.title = on ? 'Vises som nr. ' + (pos + 1) + ' i nøgletal – klik for at fjerne' : 'Klik for at vise i nøgletal';
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        var tr = btn.closest('tr');
+        if (tr) tr.classList.toggle('selected', on);
+      });
+      if (onChange) onChange();
     }
 
-    document.querySelectorAll('.kf-check').forEach(function (cb) {
-      cb.addEventListener('change', function () {
-        var k = cb.dataset.key, i = sel.indexOf(k);
-        if (cb.checked && i === -1) sel.push(k);
-        if (!cb.checked && i !== -1) sel.splice(i, 1);
-        changed();
-      });
+    document.querySelectorAll('.kf-toggle').forEach(function (btn) {
+      btn.addEventListener('click', function () { toggle(btn.dataset.key); });
     });
-
     document.getElementById('kf-default').addEventListener('click', function () {
       sel = data.default.slice();
       changed();
     });
-
-    document.getElementById('kf-save').addEventListener('click', function () {
-      setStatus('Gemmer …');
-      fetch('api.php?mode=settings', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ noegletal: sel }),
-      })
-        .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; }); })
-        .then(function (j) { sel = j.noegletal; dirty = false; render(); setStatus('Gemt – vises på oversigten.'); })
-        .catch(function (e) { setStatus('Kunne ikke gemme: ' + e.message, true); });
-    });
-
-    window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+    window.addEventListener('beforeunload', function (e) { if (pending) { e.preventDefault(); e.returnValue = ''; } });
     render();
   }
 
