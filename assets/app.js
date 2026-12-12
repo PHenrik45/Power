@@ -5,14 +5,29 @@
   var filter = document.getElementById('filter');
   if (filter) {
     var onlySel = document.getElementById('only-selected');
+    var countEl = document.getElementById('filter-count');
+    var rows = Array.prototype.slice.call(document.querySelectorAll('#params tbody tr'));
     var applyFilter = function () {
-      var q = filter.value.trim().toLowerCase();
+      // Flere ord = alle skal findes (fx "temp bt2"); store/små bogstaver er ligegyldige
+      var words = filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
       var only = onlySel && onlySel.checked;
-      document.querySelectorAll('#params tbody tr').forEach(function (tr) {
-        var ok = (!q || tr.textContent.toLowerCase().indexOf(q) !== -1) && (!only || tr.classList.contains('selected'));
+      var shown = 0;
+      rows.forEach(function (tr) {
+        var text = tr.dataset.search || (tr.dataset.search = Array.prototype.slice.call(tr.children, 1)
+          .map(function (td) { return td.textContent; }).join(' ').toLowerCase());
+        var ok = words.every(function (w) { return text.indexOf(w) !== -1; }) && (!only || tr.classList.contains('selected'));
         tr.style.display = ok ? '' : 'none';
+        if (ok) shown++;
       });
+      if (countEl) countEl.textContent = (words.length || only) ? shown + ' af ' + rows.length + ' parametre' : rows.length + ' parametre';
+      // Ved søgning: hop ned til listen, så resultaterne kan ses
+      if (words.length && document.activeElement === filter) {
+        var tbl = document.getElementById('params');
+        var top = tbl.getBoundingClientRect().top;
+        if (top > window.innerHeight * 0.6 || top < 0) tbl.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      }
     };
+    filter.addEventListener('keydown', function (e) { if (e.key === 'Escape') { filter.value = ''; applyFilter(); } });
     filter.addEventListener('input', applyFilter);
     if (onlySel) onlySel.addEventListener('change', applyFilter);
     initKeyfigEditor(applyFilter);

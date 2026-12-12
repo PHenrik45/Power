@@ -126,3 +126,9 @@ td.center { text-align: center; }
 .kf-toggle.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 #params tr.selected td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .kf-computed-item { display: inline-flex; align-items: center; gap: 6px; }
+.searchbar {
+  position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  padding: 10px 0; margin: -10px 0 8px; background: var(--bg);
+}
+.searchbar input[type=search] { flex: 1; min-width: 240px; font-size: 15px; padding: 9px 12px; }
+#params { scroll-margin-top: 70px; }

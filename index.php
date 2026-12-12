@@ -188,6 +188,12 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     foreach ($points as $id => $p) { $kfLabels['p:' . $id] = $p['name']; }
 ?>
 
+  <div class="searchbar" role="search">
+    <input type="search" id="filter" placeholder="Søg i parametre – navn, id, kategori eller værdi …" aria-label="Søg i parametre" autofocus>
+    <label class="hint"><input type="checkbox" id="only-selected"> Vis kun valgte</label>
+    <span class="hint" id="filter-count"></span>
+  </div>
+
   <section class="card" id="noegletal">
     <div class="row">
       <h2>Nøgletal på oversigten</h2>
@@ -210,10 +216,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
   <section class="card">
     <div class="row">
       <h2>Alle parametre (<?= count($points) ?>)</h2>
-      <span class="row" style="gap:12px">
-        <label class="hint"><input type="checkbox" id="only-selected"> Vis kun valgte</label>
-        <input type="search" id="filter" placeholder="Søg navn eller id …">
-      </span>
+
     </div>
     <p class="hint">Brug id'erne i <code>'visning'</code> i config.php for selv at vælge, hvad der vises på oversigten.</p>
     <div class="tablewrap">
