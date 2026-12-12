@@ -57,6 +57,15 @@ return [
         'produktion_id' => null,   // pumpens afgivne varme (kWh), fx [varme, varmt vand]
     ],
 
+    // Nøgletal øverst på oversigten. null/udeladt = find automatisk ud fra navn.
+    'noegletal' => [
+        'ude_id'         => null,   // udetemperatur (BT1)
+        'fremloeb_id'    => null,   // fremløbstemperatur (BT2)
+        'kompressor_id'  => null,   // kompressorfrekvens (Hz)
+        'tilskud_kwh_id' => null,   // kWh-tæller for eltilskud (foretrækkes)
+        'tilskud_id'     => null,   // ellers: effekt for eltilskud (kW/W)
+    ],
+
     // Nøgle til at kalde collect.php via URL: collect.php?key=...
     'cron_key' => 'skift-mig-til-en-lang-tilfaeldig-streng',
 
