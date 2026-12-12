@@ -143,3 +143,4 @@ td.center { text-align: center; }
 .kf-chart h3 { margin: 0; font-size: 15px; }
 .kf-chart .ranges { margin: 0; }
 .kf-chart .chart { margin-top: 10px; }
+.chart.enum { height: 170px; }

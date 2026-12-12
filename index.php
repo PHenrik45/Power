@@ -28,10 +28,14 @@ try {
 /** Graf-konfiguration pr. sektion: linjer (målinger) og evt. døgnforbrug (kWh-tællere). */
 function chart_ids(array $ids, array $points): array
 {
-    $line = $daily = [];
+    $line = $daily = $enum = [];
     foreach ($ids as $id) {
         $p = $points[$id];
-        if ($p['value'] === null || !empty($p['enum_values'])) {
+        if ($p['value'] === null) {
+            continue;
+        }
+        if (!empty($p['enum_values'])) {
+            $enum[] = $id; // tekstværdi: egen trappegraf med tilstandene på y-aksen
             continue;
         }
         if (in_array($p['unit'], ['kWh', 'MWh'], true)) {
@@ -40,7 +44,7 @@ function chart_ids(array $ids, array $points): array
             $line[] = $id;
         }
     }
-    return ['line' => array_slice($line, 0, 8), 'daily' => array_slice($daily, 0, 4)];
+    return ['line' => array_slice($line, 0, 8), 'daily' => array_slice($daily, 0, 4), 'enum' => array_slice($enum, 0, 6)];
 }
 
 $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
@@ -388,6 +392,9 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     <?php if ($charts['line']): ?>
       <div class="chart"><canvas data-ids="<?= h(implode(',', $charts['line'])) ?>"></canvas></div>
     <?php endif; ?>
+    <?php foreach ($charts['enum'] as $eid): ?>
+      <div class="chart enum"><canvas data-ids="<?= (int)$eid ?>"></canvas></div>
+    <?php endforeach; ?>
     <?php if ($charts['daily']): ?>
       <h3>Forbrug pr. døgn</h3>
       <div class="chart"><canvas data-ids="<?= h(implode(',', $charts['daily'])) ?>" data-mode="daily"></canvas></div>

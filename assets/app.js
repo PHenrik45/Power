@@ -161,6 +161,12 @@
     return new Chart(canvas, cfg);
   }
 
+  function enumMap(list) {
+    var m = {};
+    list.forEach(function (e) { m[e[0]] = e[1]; });
+    return m;
+  }
+
   function fmt(v, unit) {
     return v.toLocaleString('da-DK', { maximumFractionDigits: 1 }) + (unit ? ' ' + unit : '');
   }
@@ -181,20 +187,28 @@
     return fetch(url, { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
       .then(function (json) {
-        var units = [];
+        var units = [], enums = [];
         var datasets = (json.series || []).map(function (s, i) {
-          if (units.indexOf(s.unit) === -1) units.push(s.unit);
-          var axis = units.indexOf(s.unit) === 0 ? 'y' : 'y' + units.indexOf(s.unit);
+          var axis;
+          if (s.enum) {
+            enums.push(s);
+            axis = 'e' + s.id;
+          } else {
+            if (units.indexOf(s.unit) === -1) units.push(s.unit);
+            axis = units.indexOf(s.unit) === 0 ? 'y' : 'y' + units.indexOf(s.unit);
+          }
           var color = palette[i % palette.length];
           return {
-            label: s.name + (s.unit ? ' (' + s.unit + ')' : ''),
+            label: s.name + (s.unit && !s.enum ? ' (' + s.unit + ')' : ''),
             unit: s.unit,
+            enumText: s.enum ? enumMap(s.enum) : null,
             data: s.data.map(function (p) { return { x: p[0], y: p[1] }; }),
             borderColor: color,
             backgroundColor: daily ? color : color + '22',
             borderWidth: 2,
             pointRadius: 0,
-            tension: 0.25,
+            tension: s.stepped ? 0 : 0.25,
+            stepped: s.stepped ? true : false,
             yAxisID: axis,
           };
         });
@@ -207,6 +221,21 @@
             grid: { display: false },
           },
         };
+        // Tekstværdier: tilstandene står på y-aksen
+        enums.forEach(function (s, i) {
+          var vals = s.enum.map(function (e) { return e[0]; });
+          var map = enumMap(s.enum);
+          scales['e' + s.id] = {
+            type: 'linear', axis: 'y',
+            position: units.length === 0 && i === 0 ? 'left' : 'right',
+            display: units.length + i < 2,
+            min: Math.min.apply(null, vals) - 0.3,
+            max: Math.max.apply(null, vals) + 0.3,
+            grid: { display: units.length === 0 && i === 0 },
+            afterBuildTicks: function (axis) { axis.ticks = vals.map(function (v) { return { value: v }; }); },
+            ticks: { autoSkip: false, callback: function (v) { return map[v] !== undefined ? map[v] : ''; } },
+          };
+        });
         units.forEach(function (u, i) {
           scales[i === 0 ? 'y' : 'y' + i] = {
             position: i === 0 ? 'left' : 'right',
@@ -231,7 +260,12 @@
               tooltip: {
                 callbacks: {
                   label: function (ctx) {
-                    return ctx.dataset.label.replace(/ \(.*\)$/, '') + ': ' + fmt(ctx.parsed.y, ctx.dataset.unit);
+                    var name = ctx.dataset.label.replace(/ \(.*\)$/, '');
+                    if (ctx.dataset.enumText) {
+                      var t = ctx.dataset.enumText[ctx.parsed.y];
+                      return name + ': ' + (t !== undefined ? t : fmt(ctx.parsed.y, ''));
+                    }
+                    return name + ': ' + fmt(ctx.parsed.y, ctx.dataset.unit);
                   },
                 },
               },
