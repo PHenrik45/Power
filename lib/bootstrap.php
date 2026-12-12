@@ -143,6 +143,13 @@ function ensure_schema(): void
     ) ENGINE=InnoDB');
 }
 
+/** Filsti med versionsnummer (ændringstid), så browseren henter ny CSS/JS efter en opdatering. */
+function asset(string $path): string
+{
+    $file = dirname(__DIR__) . '/' . $path;
+    return h($path . (is_file($file) ? '?v=' . filemtime($file) : ''));
+}
+
 function h(?string $s): string
 {
     return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');

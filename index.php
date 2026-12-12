@@ -51,7 +51,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= h($deviceName) ?> – varmepumpe</title>
-<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="<?= asset('assets/style.css') ?>">
 </head>
 <body>
 <header class="top">
@@ -386,6 +386,6 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
 <script src="assets/vendor/chart.umd.min.js"></script>
 <script src="assets/vendor/chartjs-adapter-date-fns.bundle.min.js"></script>
 <?php endif; ?>
-<script src="assets/app.js"></script>
+<script src="<?= asset('assets/app.js') ?>"></script>
 </body>
 </html>
