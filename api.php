@@ -43,6 +43,20 @@ if (($_GET['mode'] ?? '') === 'settings') {
     exit;
 }
 
+// Graf for ét beregnet nøgletal: api.php?mode=keyfig&key=k:cop&range=24h
+if (($_GET['mode'] ?? '') === 'keyfig') {
+    require __DIR__ . '/lib/Elpris.php';
+    try {
+        $range = in_array($_GET['range'] ?? '', ['24h', '7d', '30d', '1y'], true) ? $_GET['range'] : '24h';
+        echo json_encode(keyfig_chart(load_points(), (string)($_GET['key'] ?? ''), $range), JSON_UNESCAPED_UNICODE);
+    } catch (Throwable $e) {
+        http_response_code(500);
+        error_log('api.php keyfig: ' . $e->getMessage());
+        echo json_encode(['error' => 'Databasefejl']);
+    }
+    exit;
+}
+
 if (in_array($_GET['mode'] ?? '', ['cost', 'energy'], true)) {
     require __DIR__ . '/lib/Elpris.php';
     try {

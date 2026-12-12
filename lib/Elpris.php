@@ -693,7 +693,8 @@ function keyfig_tiles(array $points, array $selection): array
                     $sub = '24 t: ' . $nf($s['min'], $d) . ' – ' . $nf($s['max'], $d) . ' · gns. ' . $nf($s['avg'], $d);
                 }
             }
-            $tiles[] = ['label' => $p['name'], 'value' => point_display($p), 'sub' => $sub, 'title' => "Id $id"];
+            $tiles[] = ['key' => $item, 'label' => $p['name'], 'value' => point_display($p), 'sub' => $sub, 'title' => "Id $id",
+                'chart' => $p['value'] !== null && empty($p['enum_values']) ? 'line' : ''];
             continue;
         }
         switch ($key) {
@@ -701,6 +702,8 @@ function keyfig_tiles(array $points, array $selection): array
                 $t = addition_kwh($points, 3600);
                 $d = addition_kwh($points, $day);
                 $tiles[] = [
+                    'key'   => $item,
+                    'chart' => 'bar',
                     'label' => KEYFIG_COMPUTED[$key],
                     'value' => $nf($t['kwh'] ?? null, 2) . ' / ' . $nf($d['kwh'] ?? null) . ' kWh',
                     'sub'   => $d ? $d['kilde'] . $cov($d) : 'ikke fundet – angiv id under noegletal i config.php',
@@ -710,6 +713,8 @@ function keyfig_tiles(array $points, array $selection): array
             case 'cop':
                 [$use, $prod] = $energyOf();
                 $tiles[] = [
+                    'key'   => $item,
+                    'chart' => 'bar',
                     'label' => KEYFIG_COMPUTED[$key],
                     'value' => $use && $prod && $use[0] > 0.05 ? $nf($prod[0] / $use[0], 2) : '–',
                     'sub'   => 'produktion ÷ forbrug' . $cov($use),
@@ -719,6 +724,8 @@ function keyfig_tiles(array $points, array $selection): array
             case 'energi':
                 [$use, $prod] = $energyOf();
                 $tiles[] = [
+                    'key'   => $item,
+                    'chart' => 'bar',
                     'label' => KEYFIG_COMPUTED[$key],
                     'value' => $nf($use[0] ?? null) . ' / ' . $nf($prod[0] ?? null) . ' kWh',
                     'sub'   => 'el ind / varme ud' . $cov($use),
@@ -739,6 +746,8 @@ function keyfig_tiles(array $points, array $selection): array
                 }
                 [$use] = $energyOf();
                 $tiles[] = [
+                    'key'   => $item,
+                    'chart' => 'bar',
                     'label' => KEYFIG_COMPUTED[$key],
                     'value' => $kr !== null ? $nf($kr, 2) . ' kr' : '–',
                     'sub'   => $kr !== null && ($use[0] ?? 0) > 0 ? $nf($kr / $use[0], 2) . ' kr/kWh i snit' : 'inkl. moms, tariffer og afgifter',
@@ -749,3 +758,126 @@ function keyfig_tiles(array $points, array $selection): array
     }
     return $tiles;
 }
+
+/* ---------------------------------------------------------------------------
+ * Graf for ét beregnet nøgletal (klik på feltet på oversigten)
+ * ------------------------------------------------------------------------- */
+
+/** Eltilskud i kWh pr. time i [from, to): fra kWh-tæller, ellers timegennemsnit af effekten. */
+function addition_hourly(array $points, int $from, int $to): array
+{
+    $info = addition_kwh($points, 86400);
+    if (!$info || !preg_match('/\((\d+)\)/', $info['kilde'], $m)) {
+        return [];
+    }
+    $id = (int)$m[1];
+    if (in_array($points[$id]['unit'], ['kWh', 'MWh'], true)) {
+        return counter_deltas([$id], $points, $from, $to);
+    }
+    $f = $points[$id]['unit'] === 'W' ? 0.001 : 1.0;
+    $st = db()->prepare('SELECT hour_ts, avg_value FROM ' . t('Hourly') . ' WHERE parameter_id = ? AND hour_ts >= ? AND hour_ts < ? ORDER BY hour_ts');
+    $st->execute([$id, intdiv($from, 3600) * 3600, $to]);
+    $out = [];
+    foreach ($st as $r) {
+        $out[(int)$r['hour_ts']] = (float)$r['avg_value'] * $f; // kW i gennemsnit over en time = kWh
+    }
+    // Timer der endnu ikke er samlet i timetabellen (fx den aktuelle) tages fra de rå målinger
+    $st = db()->prepare('SELECT FLOOR(ts / 3600) * 3600 AS h, AVG(value) AS v FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts >= ? AND ts < ? GROUP BY h');
+    $st->execute([$id, intdiv($from, 3600) * 3600, $to]);
+    foreach ($st as $r) {
+        $h = (int)$r['h'];
+        $out[$h] ??= (float)$r['v'] * $f * min(1, max(0, time() - $h) / 3600); // igangværende time: kun forløbet del
+    }
+    ksort($out);
+    return $out;
+}
+
+/**
+ * Søjledata for et beregnet nøgletal over en periode.
+ * range: 24h (pr. time), 7d (pr. time), 30d (pr. dag), 1y (pr. uge)
+ */
+function keyfig_chart(array $points, string $key, string $range): array
+{
+    $spans = ['24h' => [86400, 'hour'], '7d' => [7 * 86400, 'hour'], '30d' => [30 * 86400, 'day'], '1y' => [365 * 86400, 'week']];
+    [$span, $gran] = $spans[$range] ?? $spans['24h'];
+    $to   = (intdiv(time(), 3600) + 1) * 3600;
+    $from = $gran === 'hour' ? $to - $span : strtotime(date('Y-m-d', $to - $span));
+
+    // Saml timeværdier pr. serie og gruppér i perioder
+    $group = function (array $hourly) use ($gran, $range): array {
+        $g = [];
+        foreach ($hourly as $h => $v) {
+            if ($v === null) {
+                continue;
+            }
+            [$k, $start, $label] = period_of((int)$h, $gran);
+            if ($range === '7d') {
+                $label = date('j/n H', $start) . ':00';
+            }
+            $g[$k] ??= ['start' => $start, 'label' => $label, 'v' => 0.0];
+            $g[$k]['v'] += $v;
+        }
+        ksort($g);
+        return $g;
+    };
+
+    $series = [];
+    $unit = 'kWh';
+    switch ($key) {
+        case 'k:tilskud':
+            $series['Eltilskud'] = $group(addition_hourly($points, $from, $to));
+            break;
+        case 'k:energi':
+        case 'k:cop':
+            $use  = $group(counter_deltas(consumption_ids($points), $points, $from, $to));
+            $prod = $group(counter_deltas(production_ids($points), $points, $from, $to));
+            if ($key === 'k:energi') {
+                $series['Forbrug'] = $use;
+                $series['Produktion'] = $prod;
+            } else {
+                $unit = '';
+                $cop = [];
+                foreach ($prod as $k => $r) {
+                    if (($use[$k]['v'] ?? 0) > 0.05) {
+                        $cop[$k] = ['start' => $r['start'], 'label' => $r['label'], 'v' => $r['v'] / $use[$k]['v']];
+                    }
+                }
+                $series['COP'] = $cop;
+            }
+            break;
+        case 'k:pris':
+            $unit = 'kr';
+            $kr = [];
+            foreach (hourly_cost(consumption_ids($points), $points, $from, $to) as $h => $r) {
+                $kr[$h] = $r['kr'];
+            }
+            $series['Pris'] = $group($kr);
+            break;
+        default:
+            return ['error' => 'Ukendt nøgletal'];
+    }
+
+    // Fælles akse med alle perioder
+    $labels = [];
+    foreach ($series as $rows) {
+        foreach ($rows as $k => $r) {
+            $labels[$k] = $r;
+        }
+    }
+    ksort($labels);
+    $out = [];
+    foreach ($series as $name => $rows) {
+        $out[] = [
+            'name' => $name,
+            'data' => array_map(fn($k) => isset($rows[$k]) ? round($rows[$k]['v'], 3) : null, array_keys($labels)),
+        ];
+    }
+    return [
+        'key'    => $key,
+        'range'  => $range,
+        'unit'   => $unit,
+        'labels' => array_values(array_map(fn($r) => $r['label'], $labels)),
+        'series' => $out,
+    ];
+}
+

@@ -172,10 +172,11 @@
     return;
   }
 
-  function load(canvas, range) {
+  function load(canvas, range, idsOverride) {
+    var ids = idsOverride || canvas.dataset.ids;
     var daily = canvas.dataset.mode === 'daily';
     if (daily && range === '24h') range = '7d';
-    var url = 'api.php?ids=' + encodeURIComponent(canvas.dataset.ids) + '&range=' + range + (daily ? '&mode=daily' : '');
+    var url = 'api.php?ids=' + encodeURIComponent(ids) + '&range=' + range + (daily ? '&mode=daily' : '');
 
     return fetch(url, { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
@@ -239,7 +240,8 @@
         };
 
         if (canvas._chart) canvas._chart.destroy();
-        canvas._chart = makeChart(canvas, 'graf:' + canvas.dataset.ids + (daily ? ':dag' : ''), cfg);
+        canvas.parentNode.removeAttribute('data-error');
+        canvas._chart = makeChart(canvas, 'graf:' + ids + (daily ? ':dag' : ''), cfg);
       })
       .catch(function () {
         canvas.parentNode.setAttribute('data-error', 'Kunne ikke hente grafdata');
@@ -251,15 +253,16 @@
     document.querySelectorAll('canvas[data-ids]').forEach(function (c) { load(c, current); });
   }
 
-  document.querySelectorAll('.ranges button').forEach(function (b) {
+  document.querySelectorAll('.ranges button[data-range]').forEach(function (b) {
     b.addEventListener('click', function () {
       current = b.dataset.range;
-      document.querySelectorAll('.ranges button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      document.querySelectorAll('.ranges button[data-range]').forEach(function (x) { x.classList.toggle('on', x === b); });
       loadAll();
     });
   });
 
   loadAll();
+  initKeyfigChart();
   var energyCanvas = document.getElementById('energy-chart');
   if (energyCanvas) initEnergy(energyCanvas);
   // Genindlæs siden hvert 5. minut, så kort og alarmer også opdateres
@@ -356,6 +359,106 @@
 
     load();
     setTimeout(function () { location.reload(); }, 15 * 60 * 1000);
+  }
+
+  // --- Klik på et nøgletal: graf med kun den værdi lige under felterne ---
+  function initKeyfigChart() {
+    var box = document.getElementById('kf-chart');
+    if (!box) return;
+    var canvas = document.getElementById('kf-canvas');
+    var title = document.getElementById('kf-chart-title');
+    var tiles = document.querySelectorAll('.keyfig .tile[data-key]');
+    var open = null, range = '24h';
+    try { range = sessionStorage.getItem('vp-kf-range') || '24h'; } catch (e) {}
+    function n(v, d) { return v === null || v === undefined ? '–' : v.toLocaleString('da-DK', { minimumFractionDigits: d, maximumFractionDigits: d }); }
+
+    function remember() {
+      try {
+        if (open) sessionStorage.setItem('vp-kf-open', open.dataset.key); else sessionStorage.removeItem('vp-kf-open');
+        sessionStorage.setItem('vp-kf-range', range);
+      } catch (e) {}
+    }
+
+    function bars(tile) {
+      return fetch('api.php?mode=keyfig&key=' + encodeURIComponent(tile.dataset.key) + '&range=' + range, { credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (j.error) throw new Error(j.error);
+          var dec = j.unit === '' ? 2 : (j.unit === 'kr' ? 2 : 1);
+          var colors = { Forbrug: '#2a78d6', Produktion: '#e8743b', COP: '#1ea672', Pris: '#8e44ad', Eltilskud: '#d64545' };
+          var cfg = {
+            type: 'bar',
+            data: {
+              labels: j.labels,
+              datasets: j.series.map(function (s, i) {
+                return { label: s.name + (j.unit ? ' (' + j.unit + ')' : ''), data: s.data,
+                  backgroundColor: colors[s.name] || palette[i % palette.length] };
+              }),
+            },
+            options: {
+              responsive: true, maintainAspectRatio: false, animation: false,
+              interaction: { mode: 'index', intersect: false },
+              scales: {
+                x: { grid: { display: false } },
+                y: { beginAtZero: true, title: { display: !!j.unit, text: j.unit || 'COP' } },
+              },
+              plugins: {
+                legend: { display: j.series.length > 1, position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } },
+                tooltip: { callbacks: { label: function (c) { return c.dataset.label + ': ' + n(c.parsed.y, dec); } } },
+              },
+            },
+          };
+          canvas.parentNode.removeAttribute('data-error');
+          if (!j.labels.length) canvas.parentNode.setAttribute('data-error', 'Ingen data i perioden endnu');
+          if (canvas._chart) canvas._chart.destroy();
+          canvas._chart = makeChart(canvas, 'nøgletal:' + tile.dataset.key, cfg);
+        })
+        .catch(function () { canvas.parentNode.setAttribute('data-error', 'Kunne ikke hente grafdata'); });
+    }
+
+    function show() {
+      if (!open) return;
+      canvas.parentNode.removeAttribute('data-error');
+      if (open.dataset.chart === 'line') load(canvas, range, open.dataset.key.slice(2));
+      else bars(open);
+    }
+
+    function select(tile) {
+      if (canvas._chart) { canvas._chart.destroy(); canvas._chart = null; }
+      open = tile === open ? null : tile;
+      tiles.forEach(function (t) {
+        t.classList.toggle('on', t === open);
+        t.setAttribute('aria-expanded', t === open ? 'true' : 'false');
+      });
+      box.hidden = !open;
+      remember();
+      if (!open) return;
+      title.textContent = open.querySelector('.label').textContent.replace(/ seneste .*$/, '');
+      show();
+    }
+
+    tiles.forEach(function (t) {
+      t.addEventListener('click', function () { select(t); });
+      t.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(t); }
+      });
+    });
+    document.getElementById('kf-chart-close').addEventListener('click', function () { if (open) select(open); });
+    box.querySelectorAll('[data-kfrange]').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.kfrange === range);
+      b.addEventListener('click', function () {
+        range = b.dataset.kfrange;
+        box.querySelectorAll('[data-kfrange]').forEach(function (x) { x.classList.toggle('on', x === b); });
+        remember();
+        if (canvas._chart) { canvas._chart.destroy(); canvas._chart = null; }
+        show();
+      });
+    });
+
+    // Behold den åbne graf, når siden genindlæses automatisk
+    var saved = null;
+    try { saved = sessionStorage.getItem('vp-kf-open'); } catch (e) {}
+    tiles.forEach(function (t) { if (t.dataset.key === saved) select(t); });
   }
 
   function initEnergy(canvas) {
