@@ -1,5 +1,5 @@
--- Kun nødvendig hvis databasebrugeren IKKE må oprette tabeller (CREATE).
--- Ellers opretter siden selv tabellerne første gang den åbnes / collect.php kører.
+-- Tabellerne skal oprettes manuelt – siden opretter dem aldrig selv.
+-- Databasebrugeren skal kun have SELECT, INSERT, UPDATE og DELETE.
 -- Navnene skal matche 'tables' i config.php (standardnavne bruges her).
 
 CREATE TABLE IF NOT EXISTS vp_meta (

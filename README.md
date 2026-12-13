@@ -21,7 +21,9 @@ temperaturer, energi/effekt, drift & alarmer og ventilation med grafer.
    fx `https://localhost`). Notér *Client Identifier* og *Client Secret*.
 2. **config.php:** Udvid den eksisterende `config.php` på webhotellet med
    sektionerne `tables` (inkl. `Prices`), `elpris`, `Tokens` (Client Identifier/Secret i `myuplinkIdentifier`/`myuplinkSecret`), evt. `myuplink`, `cron_key`, `raa_dage`, `adgang` og
-   `visning` fra `config.example.php`. Databasetabellerne oprettes automatisk.
+   `visning` fra `config.example.php`. Siden opretter **aldrig** selv tabeller: opret dem med
+   `schema.sql` (ret navnene, så de matcher `'tables'`). Mangler en tabel, siger siden hvilken.
+   Databasebrugeren skal kun have SELECT, INSERT, UPDATE og DELETE.
 3. **Cron:** Kør `collect.php` hvert 5.–10. minut, enten
    - på webhotellet: `php ~/public_html/Web/Power/collect.php`, eller
    - via URL: `https://<domæne>/Web/Power/collect.php?key=<cron_key>`
