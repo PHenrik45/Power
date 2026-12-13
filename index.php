@@ -379,8 +379,13 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     <?php if (!$useIds || !$prodIds): ?>
       <p class="hint warn">Fandt ikke <?= !$useIds ? 'forbrugs' : 'produktions' ?>-tælleren automatisk – angiv id under <code>'energi'</code> i config.php (se kWh-listen under Elpris → Opsætning).</p>
     <?php endif; ?>
-    <?php if ($ids): ?><h3>Driftsdata</h3><?php endif; ?>
     <?php endif; ?>
+    <?php if ($sec === 'drift' && ($defrost = defrost_source($points))): ?>
+      <h3>Afrimninger pr. døgn</h3>
+      <div class="chart"><canvas class="kf-bars" data-key="k:afrimning" data-range="30d"></canvas></div>
+      <p class="hint">Seneste 30 døgn · kilde: <?= h($defrost['kilde']) ?></p>
+    <?php endif; ?>
+    <?php if ($sec === 'drift' && $hasEnergy && $ids): ?><h3>Driftsdata</h3><?php endif; ?>
     <div class="tiles">
       <?php foreach ($ids as $id): $p = $points[$id]; ?>
         <div class="tile" title="Id <?= (int)$id ?>">
