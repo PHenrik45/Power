@@ -5,6 +5,11 @@
  *     php /sti/til/public_html/Web/Power/collect.php
  * eller via URL (fx fra en ekstern cron-tjeneste):
  *     https://.../Power/collect.php?key=<cron_key>
+ *
+ * Hurtig opsamling (hvert minut) af kun de parametre, der skifter hurtigt – fx afrimning:
+ *     php /sti/til/public_html/Web/Power/collect.php hurtig
+ *     https://.../Power/collect.php?key=<cron_key>&hurtig=1
+ * Gemmer kun, når værdien skifter. Parametre: afrimningens kilde + 'hurtig_ids' i config.php.
  */
 declare(strict_types=1);
 require __DIR__ . '/lib/bootstrap.php';
@@ -14,6 +19,7 @@ require __DIR__ . '/lib/Elpris.php';
 // Cron på webhoteller kører ofte php-cgi i stedet for php-cli: begge har ingen REQUEST_METHOD
 $cli = PHP_SAPI === 'cli' || empty($_SERVER['REQUEST_METHOD']);
 $via = $cli ? 'cron (' . PHP_SAPI . ')' : 'web';
+$fast = in_array('hurtig', $argv ?? [], true) || !empty($_GET['hurtig']);
 if (!$cli) {
     header('Content-Type: text/plain; charset=utf-8');
     $key   = cfg_find('cron_key');
@@ -80,8 +86,21 @@ try {
     }
 
     // --- Parametre ---
-    $points = $api->points($deviceId);
     $pdo = db();
+    if ($fast) {
+        $fastIds = array_map('intval', array_filter(explode(',', str_replace(' ', '', cfg_find('hurtig_ids')))));
+        $src = defrost_source(load_points());
+        if ($src && $src['id']) {
+            $fastIds[] = (int)$src['id'];
+        }
+        $fastIds = array_values(array_unique(array_filter($fastIds)));
+        if (!$fastIds) {
+            exit("Hurtig: ingen parametre at hente (afrimning ikke fundet, og 'hurtig_ids' er tom)\n");
+        }
+        $points = $api->points($deviceId, $fastIds);
+    } else {
+        $points = $api->points($deviceId);
+    }
     $last = [];
     foreach ($pdo->query('SELECT parameter_id, value FROM ' . t('Points')) as $r) {
         $last[(int)$r['parameter_id']] = $r['value'];
@@ -127,13 +146,18 @@ try {
         // Historik: målinger gemmes hver gang, indstillinger kun når de ændres
         if ($value !== null) {
             $changed = !array_key_exists($id, $last) || (string)$last[$id] !== (string)$value;
-            if (!$writable || $changed) {
+            if ((!$writable && !$fast) || $changed) { // hurtig: kun skift
                 $insReading->execute([$id, $now, $value]);
             }
         }
         $n++;
     }
     $pdo->commit();
+    if ($fast) {
+        meta_set('last_fast', json_encode(['t' => $now, 'n' => $n]));
+        echo "Hurtig: $n parametre hentet\n";
+        exit;
+    }
     meta_set('last_collect', (string)$now);
 
     // --- Timegennemsnit for de seneste 3 timer ---

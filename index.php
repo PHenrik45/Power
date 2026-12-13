@@ -384,7 +384,11 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
       <h3>Afrimninger pr. døgn</h3>
       <div class="chart"><canvas class="kf-bars" data-key="k:afrimning" data-range="30d"></canvas></div>
       <p class="hint">Seneste 30 døgn · kilde: <?= h($defrost['kilde']) ?>
-        <?php if ($ds = defrost_stats($defrost, $points)): ?><br><?= h($ds) ?><?php endif; ?></p>
+        <?php if ($ds = defrost_stats($defrost, $points)): ?><br><?= h($ds) ?><?php endif; ?>
+        <?php $lf = json_decode((string)meta_get('last_fast'), true); ?>
+        <br><?= $lf && $lf['t'] > time() - 600
+            ? 'Hurtig opsamling (hvert minut) kører – sidst ' . h(date('H:i', (int)$lf['t']))
+            : 'Hurtig opsamling kører ikke – korte afrimninger kan blive overset (se README: <code>collect.php hurtig</code>)' ?></p>
     <?php endif; ?>
     <?php if ($sec === 'drift' && !empty($GLOBALS['defrost_note'])): ?>
       <p class="hint warn">Afrimninger: <?= h($GLOBALS['defrost_note']) ?></p>
