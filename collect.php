@@ -53,7 +53,7 @@ if ($lock && !flock($lock, LOCK_EX | LOCK_NB)) {
 }
 
 try {
-    ensure_schema();
+    check_tables();
     $mu     = cfg('myuplink') ?? [];
     $clientId     = cfg_find('myuplinkIdentifier') ?: (string)($mu['client_id'] ?? '');
     $clientSecret = cfg_find('myuplinkSecret') ?: (string)($mu['client_secret'] ?? '');
@@ -223,7 +223,7 @@ try {
 function run_log(bool $ok, string $via, string $msg): void
 {
     try {
-        ensure_schema();
+        check_tables();
         meta_set('last_run', json_encode(['t' => time(), 'ok' => $ok, 'via' => $via, 'msg' => mb_substr($msg, 0, 500)], JSON_UNESCAPED_UNICODE));
     } catch (Throwable $e) {
         error_log('collect.php run_log: ' . $e->getMessage());

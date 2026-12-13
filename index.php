@@ -12,7 +12,7 @@ $lastRun = null;
 $deviceName = 'Vølund S735-7';
 
 try {
-    ensure_schema();
+    check_tables();
     $points  = load_points();
     $members = section_members($points);
     $alarms  = db()->query('SELECT * FROM ' . t('Alarms') . ' WHERE active = 1 ORDER BY created DESC')->fetchAll();
@@ -22,7 +22,9 @@ try {
     $deviceName  = meta_get('device_name') ?: $deviceName;
 } catch (Throwable $e) {
     error_log('index.php: ' . $e->getMessage());
-    $error = 'Kunne ikke læse databasen. Tjek config.php.';
+    $error = str_starts_with($e->getMessage(), 'Tabel findes ikke')
+        ? $e->getMessage()
+        : 'Kunne ikke læse databasen. Tjek config.php.';
 }
 
 /** Graf-konfiguration pr. sektion: linjer (målinger) og evt. døgnforbrug (kWh-tællere). */

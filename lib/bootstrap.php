@@ -78,69 +78,29 @@ function meta_set(string $key, string $value): void
         ->execute([$key, $value]);
 }
 
-function ensure_schema(): void
+/**
+ * Tjekker at tabellerne findes. Siden opretter ALDRIG selv tabeller – det styrer du
+ * (se schema.sql). Mangler en tabel, kastes en fejl med en forklaring.
+ */
+function check_tables(): void
 {
-    $pdo = db();
-    $pdo->exec('CREATE TABLE IF NOT EXISTS ' . t('Meta') . ' (
-        k VARCHAR(64) NOT NULL PRIMARY KEY,
-        v TEXT NOT NULL
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
-
-    $pdo->exec('CREATE TABLE IF NOT EXISTS ' . t('Points') . ' (
-        parameter_id INT NOT NULL PRIMARY KEY,
-        name VARCHAR(255) NOT NULL,
-        category VARCHAR(255) NOT NULL DEFAULT \'\',
-        unit VARCHAR(32) NOT NULL DEFAULT \'\',
-        writable TINYINT(1) NOT NULL DEFAULT 0,
-        value DOUBLE NULL,
-        str_val VARCHAR(255) NULL,
-        enum_values TEXT NULL,
-        ts INT UNSIGNED NOT NULL,
-        updated INT UNSIGNED NOT NULL
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
-
-    $pdo->exec('CREATE TABLE IF NOT EXISTS ' . t('Readings') . ' (
-        parameter_id INT NOT NULL,
-        ts INT UNSIGNED NOT NULL,
-        value DOUBLE NOT NULL,
-        PRIMARY KEY (parameter_id, ts),
-        KEY ix_ts (ts)
-    ) ENGINE=InnoDB');
-
-    $pdo->exec('CREATE TABLE IF NOT EXISTS ' . t('Hourly') . ' (
-        parameter_id INT NOT NULL,
-        hour_ts INT UNSIGNED NOT NULL,
-        avg_value DOUBLE NOT NULL,
-        min_value DOUBLE NOT NULL,
-        max_value DOUBLE NOT NULL,
-        n INT NOT NULL,
-        PRIMARY KEY (parameter_id, hour_ts)
-    ) ENGINE=InnoDB');
-
-    $pdo->exec('CREATE TABLE IF NOT EXISTS ' . t('Alarms') . ' (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        alarm_key VARCHAR(191) NOT NULL UNIQUE,
-        alarm_number INT NULL,
-        severity INT NULL,
-        header VARCHAR(255) NOT NULL DEFAULT \'\',
-        description TEXT NULL,
-        created INT UNSIGNED NOT NULL,
-        last_seen INT UNSIGNED NOT NULL,
-        active TINYINT(1) NOT NULL DEFAULT 1,
-        mailed TINYINT(1) NOT NULL DEFAULT 0
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
-
-    $pdo->exec('CREATE TABLE IF NOT EXISTS ' . t('Prices') . ' (
-        hour_ts INT UNSIGNED NOT NULL PRIMARY KEY,
-        spot DOUBLE NULL,
-        nettarif DOUBLE NULL,
-        systemtarif DOUBLE NULL,
-        transmission DOUBLE NULL,
-        elafgift DOUBLE NULL,
-        tillaeg DOUBLE NULL,
-        total DOUBLE NULL,
-        updated INT UNSIGNED NOT NULL
-    ) ENGINE=InnoDB');
+    static $ok = false;
+    if ($ok) {
+        return;
+    }
+    $missing = [];
+    foreach (['Points', 'Readings', 'Hourly', 'Alarms', 'Meta', 'Prices'] as $syn) {
+        try {
+            db()->query('SELECT 1 FROM ' . t($syn) . ' LIMIT 0');
+        } catch (PDOException $e) {
+            $configured = isset((cfg('tables') ?? [])[$syn]);
+            $missing[] = trim(t($syn), '`') . " ('$syn'" . ($configured ? '' : ' mangler under \'tables\' i config.php') . ')';
+        }
+    }
+    if ($missing) {
+        throw new RuntimeException('Tabel findes ikke: ' . implode(', ', $missing) . '. Opret den selv (se schema.sql) eller ret navnet i config.php.');
+    }
+    $ok = true;
 }
 
 /** Filsti med versionsnummer (ændringstid), så browseren henter ny CSS/JS efter en opdatering. */
