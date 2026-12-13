@@ -257,7 +257,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
   <?php if ($tiles): ?>
   <section class="card keyfig">
     <div class="row">
-      <h2>Nøgletal</h2>
+      <h2>Nøgletal - tryk på tallet for at se grafen</h2>
       <a class="hint" href="?side=alle#noegletal">Vælg nøgletal</a>
     </div>
     <div class="tiles">
