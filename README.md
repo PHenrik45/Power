@@ -76,3 +76,14 @@ Parametre der kun har en tekstværdi (fx en status "Afrimer") får automatisk fa
 logges og kan vises over tid. Koblingen kode → tekst gemmes i Meta-tabellen (`tekst:<id>`).
 Historikken starter, første gang collect.php ser parameteren efter denne ændring.
 
+### Hurtig opsamling (anbefales til afrimninger)
+
+En afrimning varer ofte kortere end de 10 minutter mellem de almindelige kørsler og bliver så
+overset. Opret et ekstra cron-job i cPanel, der kører **hvert minut** (`* * * * *`):
+
+    php /home/<bruger>/public_html/Web/Power/collect.php hurtig
+
+(eller URL: `collect.php?key=<cron_key>&hurtig=1`). Det henter kun afrimningens parameter
+(+ evt. `'hurtig_ids' => '1965,1959'` i config.php) og gemmer kun, når værdien skifter.
+Det almindelige cron-job hvert 10. minut skal stadig køre.
+

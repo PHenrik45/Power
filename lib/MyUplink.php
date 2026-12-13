@@ -49,9 +49,11 @@ final class MyUplink
         return $this->get('/v2/systems/me?page=1&itemsPerPage=20');
     }
 
-    public function points(string $deviceId): array
+    /** Alle parametre – eller kun de angivne id'er. */
+    public function points(string $deviceId, array $ids = []): array
     {
-        return $this->get('/v2/devices/' . rawurlencode($deviceId) . '/points');
+        $q = $ids ? '?parameters=' . rawurlencode(implode(',', array_map('intval', $ids))) : '';
+        return $this->get('/v2/devices/' . rawurlencode($deviceId) . '/points' . $q);
     }
 
     public function activeAlarms(string $systemId): array
