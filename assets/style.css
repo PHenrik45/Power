@@ -144,3 +144,12 @@ td.center { text-align: center; }
 .kf-chart .ranges { margin: 0; }
 .kf-chart .chart { margin-top: 10px; }
 .chart.enum { height: 170px; }
+
+/* Energilog */
+.energilog { max-width: 720px; }
+.el-box { background: var(--bg); border-radius: 8px; padding: 6px 14px; margin: 10px 0; }
+.el-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 6px 0; }
+.el-row strong { font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.el-row small { display: block; color: var(--muted); font-size: 12px; }
+.el-extra { color: var(--muted); font-size: 13px; padding-top: 0; }
+

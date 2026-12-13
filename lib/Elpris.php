@@ -1161,3 +1161,103 @@ function defrost_stats(array $src, array $points): ?string
     return $txt;
 }
 
+/* ---------------------------------------------------------------------------
+ * Energilog (som i appen): forbrug og produktion i dag, uge, måned, år og i alt
+ * ------------------------------------------------------------------------- */
+
+/** Tællernes samlede værdi lige før $start (fra timetabellen) – null hvis der ikke er målt før. */
+function counter_before(array $ids, array $points, int $start): ?float
+{
+    $st = db()->prepare('SELECT max_value FROM ' . t('Hourly') . ' WHERE parameter_id = ? AND hour_ts < ? ORDER BY hour_ts DESC LIMIT 1');
+    $sum = 0.0;
+    foreach ($ids as $id) {
+        $st->execute([$id, intdiv($start, 3600) * 3600]);
+        $v = $st->fetchColumn();
+        if ($v === false) {
+            return null;
+        }
+        $sum += (float)$v * ($points[$id]['unit'] === 'MWh' ? 1000 : 1);
+    }
+    return $sum;
+}
+
+/** Første tidspunkt med målinger for tællerne. */
+function counter_first(array $ids): ?int
+{
+    if (!$ids) {
+        return null;
+    }
+    $ph = implode(',', array_fill(0, count($ids), '?'));
+    $st = db()->prepare('SELECT MIN(hour_ts) FROM ' . t('Hourly') . " WHERE parameter_id IN ($ph)");
+    $st->execute($ids);
+    $v = $st->fetchColumn();
+    return $v ? (int)$v : null;
+}
+
+/** Aktuel elektrisk effekt (kW) – som "Forbrug" øverst i appens energilog. */
+function current_power(array $points): ?array
+{
+    $id = find_point($points, 'effekt_id', '/systemets effektforbrug|system power/iu', ['kW', 'W'])
+        ?? find_point($points, 'effekt_id', '/effektforbrug|power consumption|momentan benyttet effekt/iu', ['kW', 'W']);
+    if ($id === null) {
+        return null;
+    }
+    $p = $points[$id];
+    return ['id' => $id, 'name' => $p['name'], 'kw' => (float)$p['value'] * ($p['unit'] === 'W' ? 0.001 : 1)];
+}
+
+/**
+ * Rækker til energiloggen. Forbrug/produktion i en periode = tællerens værdi nu minus værdien
+ * før periodens start. Er der ikke målt før periodens start, regnes fra 0 (som appen gør for en
+ * ny varmepumpe) – det markeres med 'fra_start'.
+ */
+function energilog(array $points): array
+{
+    $use  = consumption_ids($points);
+    $prod = production_ids($points);
+    $totU = counter_total($use, $points);
+    $totP = counter_total($prod, $points);
+    $first = counter_first(array_merge($use, $prod));
+    $periods = [
+        'I dag'       => strtotime('today'),
+        'Denne uge'   => strtotime('monday this week'),
+        'Denne måned' => strtotime(date('Y-m-01')),
+        'I år'        => strtotime(date('Y-01-01')),
+        'I alt'       => null,
+    ];
+    $rows = [];
+    foreach ($periods as $label => $start) {
+        $u = $totU;
+        $p = $totP;
+        $fromStart = $start === null;
+        if ($start !== null) {
+            $bu = $use ? counter_before($use, $points, $start) : null;
+            $bp = $prod ? counter_before($prod, $points, $start) : null;
+            $fromStart = $bu === null || $bp === null;
+            $u = $totU === null ? null : $totU - ($bu ?? 0.0);
+            $p = $totP === null ? null : $totP - ($bp ?? 0.0);
+        }
+        $kr = null;
+        if (($start ?? $first) !== null && $use) {
+            try {
+                foreach (hourly_cost($use, $points, $start ?? $first, time() + 3600) as $r) {
+                    if ($r['kr'] !== null) {
+                        $kr = ($kr ?? 0.0) + $r['kr'];
+                    }
+                }
+            } catch (Throwable $e) {
+                error_log('energilog pris: ' . $e->getMessage());
+            }
+        }
+        $rows[] = [
+            'label'     => $label,
+            'forbrug'   => $u,
+            'produktion'=> $p,
+            'cop'       => $u !== null && $p !== null && $u > 0.05 ? $p / $u : null,
+            'kr'        => $kr,
+            'fra_start' => $fromStart && $start !== null,
+        ];
+    }
+    return ['rows' => $rows, 'first' => $first, 'use' => $use, 'prod' => $prod, 'effekt' => current_power($points)];
+}
+
