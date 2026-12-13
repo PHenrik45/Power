@@ -87,3 +87,11 @@ overset. Opret et ekstra cron-job i cPanel, der kører **hvert minut** (`* * * *
 (+ evt. `'hurtig_ids' => '1965,1959'` i config.php) og gemmer kun, når værdien skifter.
 Det almindelige cron-job hvert 10. minut skal stadig køre.
 
+## Energilog
+
+Menupunktet **Energilog** viser de samme tal som energiloggen i appen: forbrug nu (kW) og
+forbrug/produktion i dag, denne uge, denne måned, i år og i alt – plus COP og pris for el.
+Tallene er tællernes værdi nu minus værdien før periodens start. Er der ikke målt før periodens
+start, regnes fra 0 (som appen gør for en ny varmepumpe), markeret med *. Effekten kan vælges med
+`'effekt_id'` under `'noegletal'` i `config.php`.
+

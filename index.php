@@ -4,7 +4,7 @@ require __DIR__ . '/lib/bootstrap.php';
 require __DIR__ . '/lib/Elpris.php';
 require_login();
 
-$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris'], true) ? $_GET['side'] : 'oversigt';
+$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'energilog'], true) ? $_GET['side'] : 'oversigt';
 $error = null;
 $points = $members = $alarms = $history = [];
 $lastCollect = null;
@@ -78,6 +78,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
   </div>
   <nav>
     <a href="./" class="<?= $side === 'oversigt' ? 'on' : '' ?>">Oversigt</a>
+    <a href="?side=energilog" class="<?= $side === 'energilog' ? 'on' : '' ?>">Energilog</a>
     <a href="?side=elpris" class="<?= $side === 'elpris' ? 'on' : '' ?>">Elpris</a>
     <a href="?side=alle" class="<?= $side === 'alle' ? 'on' : '' ?>">Alle parametre</a>
   </nav>
@@ -86,6 +87,41 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
 <main>
 <?php if ($error): ?>
   <div class="card alarm"><?= h($error) ?></div>
+<?php elseif ($side === 'energilog'):
+    $el = energilog($points);
+    $f = fn(?float $v, int $d = 1) => $v === null ? '–' : number_format($v, $d, ',', '.');
+    $fk = fn(?float $v) => $v === null ? '–' : number_format($v, $v >= 100 ? 0 : 1, ',', '.') . ' kWh';
+    $names = fn(array $ids) => implode(' + ', array_map(fn($i) => $points[$i]['name'] . " ($i)", $ids));
+?>
+  <section class="card energilog">
+    <h2>Energilog</h2>
+    <p class="hint">Hvor meget strøm varmepumpen har brugt, og hvor meget varme den har produceret – samme tal som energiloggen i appen.</p>
+    <div class="el-box">
+      <div class="el-row">
+        <span>Forbrug nu<?php if ($el['effekt']): ?><small><?= h($el['effekt']['name']) ?> (<?= (int)$el['effekt']['id'] ?>)</small><?php endif; ?></span>
+        <strong><?= $el['effekt'] ? $f($el['effekt']['kw']) . ' kW' : '–' ?></strong>
+      </div>
+    </div>
+    <?php foreach ($el['rows'] as $r):
+        $suffix = ['I dag' => 'i dag', 'Denne uge' => 'denne uge', 'Denne måned' => 'denne måned', 'I år' => 'i år', 'I alt' => 'i alt'][$r['label']];
+    ?>
+    <div class="el-box">
+      <div class="el-row"><span>Energiforbrug <?= h($suffix) ?><?= $r['fra_start'] ? ' *' : '' ?></span><strong><?= $fk($r['forbrug']) ?></strong></div>
+      <div class="el-row"><span>Energiproduktion <?= h($suffix) ?><?= $r['fra_start'] ? ' *' : '' ?></span><strong><?= $fk($r['produktion']) ?></strong></div>
+      <div class="el-row el-extra">
+        <span>COP <?= $f($r['cop'], 2) ?></span>
+        <?php if ($r['kr'] !== null): ?><span>Pris for el <?= $f($r['kr'], 2) ?> kr</span><?php endif; ?>
+      </div>
+    </div>
+    <?php endforeach; ?>
+    <p class="hint">
+      Forbrug: <?= h($names($el['use']) ?: 'ikke fundet') ?> · Produktion: <?= h($names($el['prod']) ?: 'ikke fundet') ?>.
+      <?php if (array_filter(array_column($el['rows'], 'fra_start'))): ?>
+        <br>* Målingerne startede <?= h(date('d-m-Y H:i', (int)$el['first'])) ?>. For perioder der begynder før, regnes fra tællerens start (0), ligesom appen gør for en ny varmepumpe.
+      <?php endif; ?>
+    </p>
+  </section>
+
 <?php elseif ($side === 'elpris'):
     $es = Elpris::settings();
     $cids = consumption_ids($points);
