@@ -981,16 +981,24 @@ function defrost_source(array $points): ?array
     // 2. Driftstilstand der har en værdi "Afrimning"
     if (!$src) {
         foreach ($candidates as $id) {
+            // Flere værdier kan have samme tekst (fx afrimningens faser) – alle tæller med
+            $values = [];
+            $texts = [];
             foreach (json_decode((string)($points[$id]['enum_values'] ?? ''), true) ?: [] as $e) {
                 // afrimning_vaerdi kan være teksten (fx "Afrimning") eller tallet bag den
                 $match = $want !== ''
                     ? mb_strtolower(trim((string)($e['text'] ?? ''))) === mb_strtolower($want) || (string)($e['value'] ?? '') === $want
                     : preg_match(DEFROST_RE, (string)($e['text'] ?? '')) && !$isDefrost($id);
                 if ($match && is_numeric($e['value'] ?? null)) {
-                    $src = ['type' => 'mode', 'id' => $id, 'value' => (float)$e['value'],
-                            'kilde' => $name($id) . ' = "' . ($e['text'] ?? $e['value']) . '"'];
-                    break 2;
+                    $values[] = (float)$e['value'];
+                    $texts[(string)($e['text'] ?? $e['value'])] = true;
                 }
+            }
+            if ($values) {
+                $src = ['type' => 'mode', 'id' => $id, 'value' => $values[0], 'values' => $values,
+                        'kilde' => $name($id) . ' = "' . implode('" / "', array_keys($texts)) . '"'
+                            . (count($values) > 1 ? ' (værdi ' . implode(', ', array_map(fn($v) => 0 + $v, $values)) . ')' : '')];
+                break;
             }
         }
     }
@@ -1047,7 +1055,7 @@ function defrost_source(array $points): ?array
 function defrost_active(array $src, array $p, float $v): bool
 {
     if ($src['type'] === 'mode') {
-        return $v === $src['value'];
+        return in_array($v, $src['values'] ?? [$src['value']], true);
     }
     if (!empty($p['enum_values'])) {
         $t = (string)enum_text($p, $v);
