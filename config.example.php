@@ -67,7 +67,7 @@ return [
         'tilskud_kwh_id' => null,   // kWh-tæller for eltilskud (foretrækkes)
         'tilskud_id'     => null,   // ellers: effekt for eltilskud (kW/W)
         'afrimning_id'     => null, // parameter der viser afrimning (tæller, status eller driftstilstand)
-        'afrimning_vaerdi' => null, // ved driftstilstand: værdien der betyder "afrimning"
+        'afrimning_vaerdi' => null, // ved driftstilstand: teksten der betyder afrimning, fx 'Afrimning'
     ],
 
     // Nøgle til at kalde collect.php via URL: collect.php?key=...

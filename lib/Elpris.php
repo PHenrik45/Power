@@ -975,8 +975,10 @@ function defrost_source(array $points): ?array
     if (!$src) {
         foreach ($candidates as $id) {
             foreach (json_decode((string)($points[$id]['enum_values'] ?? ''), true) ?: [] as $e) {
-                $match = isset($c['afrimning_vaerdi']) && $c['afrimning_vaerdi'] !== null && $cfgId
-                    ? (string)$e['value'] === (string)$c['afrimning_vaerdi']
+                // afrimning_vaerdi kan være teksten (fx "Afrimning") eller tallet bag den
+                $want = trim((string)($c['afrimning_vaerdi'] ?? ''));
+                $match = $want !== ''
+                    ? mb_strtolower(trim((string)($e['text'] ?? ''))) === mb_strtolower($want) || (string)($e['value'] ?? '') === $want
                     : preg_match(DEFROST_RE, (string)($e['text'] ?? '')) && !$isDefrost($id);
                 if ($match && is_numeric($e['value'] ?? null)) {
                     $src = ['type' => 'mode', 'id' => $id, 'value' => (float)$e['value'],
