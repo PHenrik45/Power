@@ -492,7 +492,8 @@ function find_points(array $points, string $re, ?array $units = null): array
         if ($units !== null && !in_array($p['unit'], $units, true)) {
             continue;
         }
-        if (preg_match($re, $p['name']) && !preg_match($skip, $p['name'])) {
+        $name = str_replace("\u{AD}", '', $p['name']); // myUplink-navne kan have bløde bindestreger
+        if (preg_match($re, $name) && !preg_match($skip, $name)) {
             $good[] = (int)$id;
         }
     }

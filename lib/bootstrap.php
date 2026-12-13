@@ -230,7 +230,7 @@ function section_members(array $points): array
             if ($p['writable']) {
                 continue; // indstillinger vises kun under "Alle parametre"
             }
-            $text = $p['name'] . ' ' . $p['category'];
+            $text = str_replace("\u{AD}", '', $p['name'] . ' ' . $p['category']);
             if (!preg_match($s['regex'], $text)) {
                 continue;
             }
