@@ -613,6 +613,7 @@ const KEYFIG_COMPUTED = [
     'cop'     => 'COP seneste døgn',
     'energi'  => 'Forbrug / produktion seneste døgn',
     'pris'    => 'Pris for el seneste døgn',
+    'afrimning' => 'Afrimninger seneste døgn',
 ];
 
 function keyfig_default(array $points): array
@@ -732,6 +733,30 @@ function keyfig_tiles(array $points, array $selection): array
                     'title' => '',
                 ];
                 break;
+            case 'afrimning':
+                $src = defrost_source($points);
+                $n = null;
+                $last = null;
+                if ($src) {
+                    $to = time();
+                    $hours = defrost_hourly($src, $points, $to - $day, $to);
+                    $n = array_sum($hours);
+                    foreach ($hours as $h => $c) {
+                        if ($c > 0) {
+                            $last = $h;
+                        }
+                    }
+                }
+                $tiles[] = [
+                    'key'   => $item,
+                    'chart' => $src ? 'bar' : '',
+                    'label' => KEYFIG_COMPUTED[$key],
+                    'value' => $n === null ? '–' : (string)$n,
+                    'sub'   => $src ? ($last ? 'seneste kl. ' . date('H', $last) . '-tiden · ' : '') . $src['kilde']
+                                    : 'ikke fundet – angiv afrimning_id under noegletal i config.php',
+                    'title' => '',
+                ];
+                break;
             case 'pris':
                 $kr = null;
                 try {
@@ -800,6 +825,9 @@ function keyfig_chart(array $points, string $key, string $range): array
 {
     $spans = ['24h' => [86400, 'hour'], '7d' => [7 * 86400, 'hour'], '30d' => [30 * 86400, 'day'], '1y' => [365 * 86400, 'week']];
     [$span, $gran] = $spans[$range] ?? $spans['24h'];
+    if ($key === 'k:afrimning' && $range === '7d') {
+        $gran = 'day'; // afrimninger pr. døgn
+    }
     $to   = (intdiv(time(), 3600) + 1) * 3600;
     $from = $gran === 'hour' ? $to - $span : strtotime(date('Y-m-d', $to - $span));
 
@@ -811,7 +839,7 @@ function keyfig_chart(array $points, string $key, string $range): array
                 continue;
             }
             [$k, $start, $label] = period_of((int)$h, $gran);
-            if ($range === '7d') {
+            if ($range === '7d' && $gran === 'hour') {
                 $label = date('j/n H', $start) . ':00';
             }
             $g[$k] ??= ['start' => $start, 'label' => $label, 'v' => 0.0];
@@ -844,6 +872,14 @@ function keyfig_chart(array $points, string $key, string $range): array
                 }
                 $series['COP'] = $cop;
             }
+            break;
+        case 'k:afrimning':
+            $unit = 'stk';
+            $src = defrost_source($points);
+            if (!$src) {
+                return ['error' => 'Ingen afrimningsparameter fundet'];
+            }
+            $series['Afrimninger'] = $group(defrost_hourly($src, $points, $from, min($to, time()), true));
             break;
         case 'k:pris':
             $unit = 'kr';
@@ -879,5 +915,186 @@ function keyfig_chart(array $points, string $key, string $range): array
         'labels' => array_values(array_map(fn($r) => $r['label'], $labels)),
         'series' => $out,
     ];
+}
+
+/* ---------------------------------------------------------------------------
+ * Afrimninger
+ * ------------------------------------------------------------------------- */
+
+const DEFROST_RE = '/afrim|defrost/iu';
+
+/** Tekst for en enum-værdi. */
+function enum_text(array $p, float $v): ?string
+{
+    foreach (json_decode((string)($p['enum_values'] ?? ''), true) ?: [] as $e) {
+        if (isset($e['value']) && (float)$e['value'] === $v) {
+            return (string)($e['text'] ?? '');
+        }
+    }
+    return null;
+}
+
+/**
+ * Hvor kan afrimninger aflæses? Returnerer
+ *   ['type' => counter|state|mode|since|alarm, 'id' => ?int, 'value' => ?float, 'kilde' => tekst]
+ *   counter: tæller for antal afrimninger · state: status (til/fra) · mode: driftstilstand med værdien "Afrimning"
+ *   since: tid siden seneste afrimning (nulstilles) · alarm: info-meddelelser "Afrimning"
+ */
+function defrost_source(array $points): ?array
+{
+    static $cache = null;
+    if ($cache !== null) {
+        return $cache ?: null;
+    }
+    $c = cfg('noegletal') ?? [];
+    $cfgId = $c['afrimning_id'] ?? null;
+    $candidates = [];
+    if ($cfgId !== null && $cfgId !== '' && isset($points[(int)$cfgId])) {
+        $candidates = [(int)$cfgId];
+    } else {
+        foreach ($points as $id => $p) {
+            if (!$p['writable'] && $p['value'] !== null) {
+                $candidates[] = (int)$id;
+            }
+        }
+    }
+    $src = null;
+    $name = fn(int $id) => $points[$id]['name'] . " ($id)";
+    $isDefrost = fn(int $id) => preg_match(DEFROST_RE, $points[$id]['name']);
+    $isSince = fn(int $id) => preg_match('/siden|since|tid\b|time|varighed|duration/iu', $points[$id]['name']);
+
+    // 1. Tæller for antal afrimninger
+    foreach ($candidates as $id) {
+        if (($cfgId || $isDefrost($id)) && preg_match('/antal|count|number|tæller|counter/iu', $points[$id]['name'])
+            && in_array($points[$id]['unit'], ['', 'stk', 'pcs'], true)) {
+            $src = ['type' => 'counter', 'id' => $id, 'value' => null, 'kilde' => $name($id) . ' – tæller'];
+            break;
+        }
+    }
+    // 2. Driftstilstand der har en værdi "Afrimning"
+    if (!$src) {
+        foreach ($candidates as $id) {
+            foreach (json_decode((string)($points[$id]['enum_values'] ?? ''), true) ?: [] as $e) {
+                $match = isset($c['afrimning_vaerdi']) && $c['afrimning_vaerdi'] !== null && $cfgId
+                    ? (string)$e['value'] === (string)$c['afrimning_vaerdi']
+                    : preg_match(DEFROST_RE, (string)($e['text'] ?? '')) && !$isDefrost($id);
+                if ($match && is_numeric($e['value'] ?? null)) {
+                    $src = ['type' => 'mode', 'id' => $id, 'value' => (float)$e['value'],
+                            'kilde' => $name($id) . ' = "' . ($e['text'] ?? $e['value']) . '"'];
+                    break 2;
+                }
+            }
+        }
+    }
+    // 3. Status for afrimning (til/fra)
+    if (!$src) {
+        foreach ($candidates as $id) {
+            $plain = $points[$id]['unit'] === '' || !empty($points[$id]['enum_values']);
+            if (!$isSince($id) && ($cfgId || ($isDefrost($id) && $plain))) {
+                $src = ['type' => 'state', 'id' => $id, 'value' => null, 'kilde' => $name($id) . ' – status'];
+                break;
+            }
+        }
+    }
+    // 4. Tid siden seneste afrimning – hver nulstilling er en afrimning
+    if (!$src) {
+        foreach ($candidates as $id) {
+            if (($cfgId || $isDefrost($id)) && $isSince($id)) {
+                $src = ['type' => 'since', 'id' => $id, 'value' => null, 'kilde' => $name($id) . ' – nulstillinger'];
+                break;
+            }
+        }
+    }
+    // 5. Info-meddelelser fra varmepumpen
+    if (!$src) {
+        try {
+            $n = (int)db()->query('SELECT COUNT(*) FROM ' . t('Alarms') . " WHERE header LIKE '%afrim%' OR header LIKE '%defrost%'")->fetchColumn();
+            if ($n > 0) {
+                $src = ['type' => 'alarm', 'id' => null, 'value' => null, 'kilde' => 'meddelelser "Afrimning" fra myUplink'];
+            }
+        } catch (Throwable $e) {
+        }
+    }
+    $cache = $src ?? false;
+    return $src;
+}
+
+/** Er afrimning i gang ved denne værdi? */
+function defrost_active(array $src, array $p, float $v): bool
+{
+    if ($src['type'] === 'mode') {
+        return $v === $src['value'];
+    }
+    if (!empty($p['enum_values'])) {
+        $t = (string)enum_text($p, $v);
+        if (preg_match('/\b(fra|off|ikke|inaktiv|inactive|nej|no|slukket)\b/iu', $t)) {
+            return false;
+        }
+        if ($t !== '' && preg_match('/afrim|defrost|\btil\b|\bon\b|aktiv|active|\bja\b|yes|i gang|running/iu', $t)) {
+            return true;
+        }
+    }
+    return $v > 0;
+}
+
+/**
+ * Antal afrimninger pr. time i [from, to): [hour_ts => antal].
+ * Med $fill udfyldes timer uden afrimninger med 0 (kun hvor der findes data).
+ */
+function defrost_hourly(array $src, array $points, int $from, int $to, bool $fill = false): array
+{
+    $pdo = db();
+    $from = intdiv($from, 3600) * 3600;
+    $out = [];
+    $dataFrom = $from;
+
+    if ($src['type'] === 'counter') {
+        foreach (counter_deltas([$src['id']], $points, $from, $to) as $h => $d) {
+            $out[$h] = max(0, (int)round($d));
+        }
+        $dataFrom = $out ? min(array_keys($out)) : $to;
+    } elseif ($src['type'] === 'alarm') {
+        $st = $pdo->prepare('SELECT created FROM ' . t('Alarms') . " WHERE (header LIKE '%afrim%' OR header LIKE '%defrost%') AND created >= ? AND created < ?");
+        $st->execute([$from, $to]);
+        foreach ($st as $r) {
+            $h = intdiv((int)$r['created'], 3600) * 3600;
+            $out[$h] = ($out[$h] ?? 0) + 1;
+        }
+        $first = (int)$pdo->query('SELECT MIN(created) FROM ' . t('Alarms'))->fetchColumn();
+        $dataFrom = max($from, intdiv($first ?: $to, 3600) * 3600);
+    } else {
+        $id = $src['id'];
+        $p = $points[$id];
+        $prev = $pdo->prepare('SELECT value FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts < ? ORDER BY ts DESC LIMIT 1');
+        $prev->execute([$id, $from]);
+        $last = $prev->fetchColumn();
+        $last = $last === false ? null : (float)$last;
+        $st = $pdo->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts >= ? AND ts < ? ORDER BY ts');
+        $st->execute([$id, $from, $to]);
+        $firstTs = null;
+        foreach ($st as $r) {
+            $v = (float)$r['value'];
+            $firstTs ??= (int)$r['ts'];
+            if ($last !== null) {
+                $event = $src['type'] === 'since'
+                    ? $v < $last - 0.01                                                       // nulstillet
+                    : defrost_active($src, $p, $v) && !defrost_active($src, $p, $last);      // er gået i gang
+                if ($event) {
+                    $h = intdiv((int)$r['ts'], 3600) * 3600;
+                    $out[$h] = ($out[$h] ?? 0) + 1;
+                }
+            }
+            $last = $v;
+        }
+        $dataFrom = $firstTs === null ? $to : intdiv($firstTs, 3600) * 3600;
+    }
+
+    if ($fill) {
+        for ($h = max($from, $dataFrom); $h < $to; $h += 3600) {
+            $out[$h] ??= 0;
+        }
+    }
+    ksort($out);
+    return $out;
 }
 

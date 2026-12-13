@@ -66,6 +66,8 @@ return [
         'kompressor_id'  => null,   // kompressorfrekvens (Hz)
         'tilskud_kwh_id' => null,   // kWh-tæller for eltilskud (foretrækkes)
         'tilskud_id'     => null,   // ellers: effekt for eltilskud (kW/W)
+        'afrimning_id'     => null, // parameter der viser afrimning (tæller, status eller driftstilstand)
+        'afrimning_vaerdi' => null, // ved driftstilstand: værdien der betyder "afrimning"
     ],
 
     // Nøgle til at kalde collect.php via URL: collect.php?key=...

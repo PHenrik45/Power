@@ -395,6 +395,47 @@
     setTimeout(function () { location.reload(); }, 15 * 60 * 1000);
   }
 
+  function barChart(canvas, key, range) {
+    function n(v, d) { return v === null || v === undefined ? '–' : v.toLocaleString('da-DK', { minimumFractionDigits: d, maximumFractionDigits: d }); }
+    return fetch('api.php?mode=keyfig&key=' + encodeURIComponent(key) + '&range=' + range, { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j.error) throw new Error(j.error);
+        var dec = j.unit === 'stk' ? 0 : (j.unit === '' || j.unit === 'kr' ? 2 : 1);
+        var colors = { Forbrug: '#2a78d6', Produktion: '#e8743b', COP: '#1ea672', Pris: '#8e44ad', Eltilskud: '#d64545', Afrimninger: '#3fb6c6' };
+        var cfg = {
+          type: 'bar',
+          data: {
+            labels: j.labels,
+            datasets: j.series.map(function (s, i) {
+              return { label: s.name + (j.unit ? ' (' + j.unit + ')' : ''), data: s.data,
+                backgroundColor: colors[s.name] || palette[i % palette.length] };
+            }),
+          },
+          options: {
+            responsive: true, maintainAspectRatio: false, animation: false,
+            interaction: { mode: 'index', intersect: false },
+            scales: {
+              x: { grid: { display: false } },
+              y: { beginAtZero: true, ticks: j.unit === 'stk' ? { precision: 0 } : {}, title: { display: !!j.unit, text: j.unit || 'COP' } },
+            },
+            plugins: {
+              legend: { display: j.series.length > 1, position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } },
+              tooltip: { callbacks: { label: function (c) { return c.dataset.label + ': ' + n(c.parsed.y, dec); } } },
+            },
+          },
+        };
+        canvas.parentNode.removeAttribute('data-error');
+        if (!j.labels.length) canvas.parentNode.setAttribute('data-error', 'Ingen data i perioden endnu');
+        if (canvas._chart) canvas._chart.destroy();
+        canvas._chart = makeChart(canvas, 'nøgletal:' + key, cfg);
+      })
+      .catch(function () { canvas.parentNode.setAttribute('data-error', 'Kunne ikke hente grafdata'); });
+  }
+
+  // Faste søjlegrafer (fx afrimninger pr. døgn under Drift)
+  document.querySelectorAll('canvas.kf-bars').forEach(function (c) { barChart(c, c.dataset.key, c.dataset.range); });
+
   // --- Klik på et nøgletal: graf med kun den værdi lige under felterne ---
   function initKeyfigChart() {
     var box = document.getElementById('kf-chart');
@@ -413,42 +454,7 @@
       } catch (e) {}
     }
 
-    function bars(tile) {
-      return fetch('api.php?mode=keyfig&key=' + encodeURIComponent(tile.dataset.key) + '&range=' + range, { credentials: 'same-origin' })
-        .then(function (r) { return r.json(); })
-        .then(function (j) {
-          if (j.error) throw new Error(j.error);
-          var dec = j.unit === '' ? 2 : (j.unit === 'kr' ? 2 : 1);
-          var colors = { Forbrug: '#2a78d6', Produktion: '#e8743b', COP: '#1ea672', Pris: '#8e44ad', Eltilskud: '#d64545' };
-          var cfg = {
-            type: 'bar',
-            data: {
-              labels: j.labels,
-              datasets: j.series.map(function (s, i) {
-                return { label: s.name + (j.unit ? ' (' + j.unit + ')' : ''), data: s.data,
-                  backgroundColor: colors[s.name] || palette[i % palette.length] };
-              }),
-            },
-            options: {
-              responsive: true, maintainAspectRatio: false, animation: false,
-              interaction: { mode: 'index', intersect: false },
-              scales: {
-                x: { grid: { display: false } },
-                y: { beginAtZero: true, title: { display: !!j.unit, text: j.unit || 'COP' } },
-              },
-              plugins: {
-                legend: { display: j.series.length > 1, position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } },
-                tooltip: { callbacks: { label: function (c) { return c.dataset.label + ': ' + n(c.parsed.y, dec); } } },
-              },
-            },
-          };
-          canvas.parentNode.removeAttribute('data-error');
-          if (!j.labels.length) canvas.parentNode.setAttribute('data-error', 'Ingen data i perioden endnu');
-          if (canvas._chart) canvas._chart.destroy();
-          canvas._chart = makeChart(canvas, 'nøgletal:' + tile.dataset.key, cfg);
-        })
-        .catch(function () { canvas.parentNode.setAttribute('data-error', 'Kunne ikke hente grafdata'); });
-    }
+    function bars(tile) { return barChart(canvas, tile.dataset.key, range); }
 
     function show() {
       if (!open) return;

@@ -60,3 +60,13 @@ Valget gemmes i databasen (Meta-tabellen, nøgle `noegletal_valg`). Er der ikke 
 vises et standardvalg. `'noegletal'` i `config.php` bruges kun til at vælge, hvilke parametre
 der ligger bag de beregnede tal (fx eltilskud).
 
+
+## Afrimninger
+
+Under **Drift** vises antal afrimninger pr. døgn (seneste 30 døgn), og "Afrimninger seneste døgn"
+kan vælges som nøgletal. Kilden findes automatisk, i denne rækkefølge: en tæller for antal
+afrimninger, en driftstilstand med værdien "Afrimning", en status-parameter for afrimning,
+"tid siden afrimning" (hver nulstilling tælles) eller info-meddelelser "Afrimning" fra myUplink.
+Den anvendte kilde står under grafen. Vælg selv med `'afrimning_id'` (og evt. `'afrimning_vaerdi'`
+for en driftstilstand) under `'noegletal'` i `config.php`. Data hentes hvert 10. minut, så meget
+korte afrimninger kan blive overset, hvis kilden er en status og ikke en tæller.
