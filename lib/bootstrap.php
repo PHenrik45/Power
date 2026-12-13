@@ -274,6 +274,45 @@ function load_points(): array
     return $out;
 }
 
+/**
+ * Tekstværdier uden kendte koder (fx status "Afrimer") får faste talkoder, så de kan logges
+ * og vises over tid. Koblingen kode → tekst gemmes i Meta under 'tekst:<id>'.
+ * Returnerer [kode, enum_values-JSON].
+ */
+function text_code(int $id, ?float $value, string $text): array
+{
+    $key = "tekst:$id";
+    $map = json_decode((string)meta_get($key), true) ?: [];
+    $code = null;
+    if ($value !== null) {
+        $code = (string)(0 + $value);
+    } else {
+        foreach ($map as $k => $t) {
+            if (mb_strtolower((string)$t) === mb_strtolower($text)) {
+                $code = (string)$k;
+                break;
+            }
+        }
+        $code ??= (string)($map ? max(array_map('intval', array_keys($map))) + 1 : 1);
+    }
+    if (($map[$code] ?? null) !== $text) {
+        $map[$code] = $text;
+        meta_set($key, json_encode($map, JSON_UNESCAPED_UNICODE));
+    }
+    $enums = [];
+    foreach ($map as $k => $t) {
+        $enums[] = ['value' => (string)$k, 'text' => (string)$t];
+    }
+    return [(float)$code, json_encode($enums, JSON_UNESCAPED_UNICODE)];
+}
+
+/** Er strVal en tekst (og ikke bare et formateret tal som "2.8°C")? */
+function is_text_value(?string $s): bool
+{
+    $s = trim((string)$s);
+    return $s !== '' && !preg_match('/^[-+]?\.?\d/', $s);
+}
+
 /** Visningstekst for et punkt (bruger enum-tekst hvis muligt). */
 function point_display(array $p): string
 {

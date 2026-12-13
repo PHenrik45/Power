@@ -106,6 +106,10 @@ try {
         $ts       = !empty($p['timestamp']) ? (strtotime($p['timestamp']) ?: $now) : $now;
         $writable = !empty($p['writable']);
         $enums    = !empty($p['enumValues']) ? json_encode($p['enumValues'], JSON_UNESCAPED_UNICODE) : null;
+        // Tekstværdi uden kendte koder: giv den en fast talkode, så den logges over tid
+        if ($enums === null && is_text_value($p['strVal'] ?? null)) {
+            [$value, $enums] = text_code($id, $value, trim((string)$p['strVal']));
+        }
 
         $upPoint->execute([
             $id,
