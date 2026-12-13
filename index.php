@@ -383,7 +383,8 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     <?php if ($sec === 'drift' && ($defrost = defrost_source($points))): ?>
       <h3>Afrimninger pr. døgn</h3>
       <div class="chart"><canvas class="kf-bars" data-key="k:afrimning" data-range="30d"></canvas></div>
-      <p class="hint">Seneste 30 døgn · kilde: <?= h($defrost['kilde']) ?></p>
+      <p class="hint">Seneste 30 døgn · kilde: <?= h($defrost['kilde']) ?>
+        <?php if ($ds = defrost_stats($defrost, $points)): ?><br><?= h($ds) ?><?php endif; ?></p>
     <?php endif; ?>
     <?php if ($sec === 'drift' && !empty($GLOBALS['defrost_note'])): ?>
       <p class="hint warn">Afrimninger: <?= h($GLOBALS['defrost_note']) ?></p>

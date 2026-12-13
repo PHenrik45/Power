@@ -1122,3 +1122,34 @@ function defrost_hourly(array $src, array $points, int $from, int $to, bool $fil
     return $out;
 }
 
+/** Til fejlsøgning: hvor mange målinger de seneste 30 døgn viser afrimning, og hvornår sidst. */
+function defrost_stats(array $src, array $points): ?string
+{
+    if (!in_array($src['type'], ['mode', 'state'], true)) {
+        return null;
+    }
+    $p = $points[$src['id']];
+    $st = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts >= ? ORDER BY ts');
+    $st->execute([$src['id'], time() - 30 * 86400]);
+    $n = $hits = 0;
+    $last = null;
+    $seen = [];
+    foreach ($st as $r) {
+        $n++;
+        $v = (float)$r['value'];
+        $seen[enum_text($p, $v) ?? (string)$v] = true;
+        if (defrost_active($src, $p, $v)) {
+            $hits++;
+            $last = (int)$r['ts'];
+        }
+    }
+    $txt = "$n målinger gemt, $hits med afrimning" . ($last ? ', sidst ' . date('d-m H:i', $last) : '');
+    if ($seen) {
+        $txt .= ' · værdier set: ' . implode(', ', array_keys($seen));
+    }
+    if ($p['writable']) {
+        $txt .= ' · indstilling: gemmes kun når værdien skifter';
+    }
+    return $txt;
+}
+
