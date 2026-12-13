@@ -71,3 +71,8 @@ Den anvendte kilde står under grafen. Vælg selv med `'afrimning_id'` og evt. `
 (teksten for afrimning i en driftstilstand, fx `'Afrimning'`; store/små bogstaver er ligegyldige)
 under `'noegletal'` i `config.php`. Data hentes hvert 10. minut, så meget
 korte afrimninger kan blive overset, hvis kilden er en status og ikke en tæller.
+
+Parametre der kun har en tekstværdi (fx en status "Afrimer") får automatisk faste talkoder, så de
+logges og kan vises over tid. Koblingen kode → tekst gemmes i Meta-tabellen (`tekst:<id>`).
+Historikken starter, første gang collect.php ser parameteren efter denne ændring.
+

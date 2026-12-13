@@ -385,6 +385,9 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
       <div class="chart"><canvas class="kf-bars" data-key="k:afrimning" data-range="30d"></canvas></div>
       <p class="hint">Seneste 30 døgn · kilde: <?= h($defrost['kilde']) ?></p>
     <?php endif; ?>
+    <?php if ($sec === 'drift' && !empty($GLOBALS['defrost_note'])): ?>
+      <p class="hint warn">Afrimninger: <?= h($GLOBALS['defrost_note']) ?></p>
+    <?php endif; ?>
     <?php if ($sec === 'drift' && $hasEnergy && $ids): ?><h3>Driftsdata</h3><?php endif; ?>
     <div class="tiles">
       <?php foreach ($ids as $id): $p = $points[$id]; ?>

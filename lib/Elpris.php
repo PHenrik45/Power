@@ -946,11 +946,18 @@ function defrost_source(array $points): ?array
     if ($cache !== null) {
         return $cache ?: null;
     }
-    $c = cfg('noegletal') ?? [];
-    $cfgId = $c['afrimning_id'] ?? null;
+    // Findes i 'noegletal' – eller hvor som helst i config.php
+    $cfgId = cfg_find('afrimning_id');
+    $want  = cfg_find('afrimning_vaerdi');
+    $GLOBALS['defrost_note'] = '';
+    if ($cfgId !== '' && !isset($points[(int)$cfgId])) {
+        $GLOBALS['defrost_note'] = "afrimning_id $cfgId findes ikke blandt varmepumpens parametre.";
+        $cfgId = '';
+    }
+    $cfgId = $cfgId === '' ? null : (int)$cfgId;
     $candidates = [];
-    if ($cfgId !== null && $cfgId !== '' && isset($points[(int)$cfgId])) {
-        $candidates = [(int)$cfgId];
+    if ($cfgId) {
+        $candidates = [$cfgId];
     } else {
         foreach ($points as $id => $p) {
             if (!$p['writable'] && $p['value'] !== null) {
@@ -965,7 +972,7 @@ function defrost_source(array $points): ?array
 
     // 1. Tæller for antal afrimninger
     foreach ($candidates as $id) {
-        if (($cfgId || $isDefrost($id)) && preg_match('/antal|count|number|tæller|counter/iu', $points[$id]['name'])
+        if ($want === '' && ($cfgId || $isDefrost($id)) && preg_match('/antal|count|number|tæller|counter/iu', $points[$id]['name'])
             && in_array($points[$id]['unit'], ['', 'stk', 'pcs'], true)) {
             $src = ['type' => 'counter', 'id' => $id, 'value' => null, 'kilde' => $name($id) . ' – tæller'];
             break;
@@ -976,7 +983,6 @@ function defrost_source(array $points): ?array
         foreach ($candidates as $id) {
             foreach (json_decode((string)($points[$id]['enum_values'] ?? ''), true) ?: [] as $e) {
                 // afrimning_vaerdi kan være teksten (fx "Afrimning") eller tallet bag den
-                $want = trim((string)($c['afrimning_vaerdi'] ?? ''));
                 $match = $want !== ''
                     ? mb_strtolower(trim((string)($e['text'] ?? ''))) === mb_strtolower($want) || (string)($e['value'] ?? '') === $want
                     : preg_match(DEFROST_RE, (string)($e['text'] ?? '')) && !$isDefrost($id);
@@ -987,6 +993,22 @@ function defrost_source(array $points): ?array
                 }
             }
         }
+    }
+    // Tekst angivet, men ikke set endnu: tekst-parametre får koden reserveret, så den genkendes
+    if (!$src && $want !== '') {
+        $p = $cfgId ? $points[$cfgId] : null;
+        if ($p && (meta_get("tekst:$cfgId") !== null || ($p['value'] === null && is_text_value($p['str_val'])))) {
+            [$code] = text_code($cfgId, null, $want);
+            $src = ['type' => 'mode', 'id' => $cfgId, 'value' => $code, 'kilde' => $name($cfgId) . ' = "' . $want . '"'];
+        } elseif ($p) {
+            $known = array_map(fn($e) => (string)($e['text'] ?? $e['value']), json_decode((string)$p['enum_values'], true) ?: []);
+            $GLOBALS['defrost_note'] = 'Teksten "' . $want . '" findes ikke blandt værdierne for ' . $name($cfgId)
+                . ($known ? ': ' . implode(', ', $known) : '') . '. Nuværende værdi: ' . point_display($p) . '.';
+        } else {
+            $GLOBALS['defrost_note'] = 'Teksten "' . $want . '" blev ikke fundet i nogen parameter – angiv også afrimning_id.';
+        }
+        $cache = $src ?? false;
+        return $src;
     }
     // 3. Status for afrimning (til/fra)
     if (!$src) {
