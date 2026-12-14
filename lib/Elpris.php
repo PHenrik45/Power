@@ -567,43 +567,39 @@ function reading_stats(int $id, int $seconds): ?array
         : null;
 }
 
-/** Eltilskud i kWh over de seneste $seconds: fra kWh-tæller, ellers ud fra gennemsnitlig effekt. */
+/**
+ * Kilden til eltilskud: kWh-tæller fra config ('tilskud_kwh_id'), ellers effekt fra config
+ * ('tilskud_id' / 'internt_tilskud_id') eller "Effekt internt tilskud" fundet efter navn.
+ */
+function addition_source(array $points): ?array
+{
+    $counter = cfg_find('tilskud_kwh_id');
+    if ($counter !== '' && isset($points[(int)$counter])) {
+        return ['type' => 'counter', 'id' => (int)$counter, 'kilde' => $points[(int)$counter]['name'] . " ($counter) – tæller"];
+    }
+    $power = cfg_find('tilskud_id');
+    $id = $power !== '' && isset($points[(int)$power]) ? (int)$power : internal_addition_id($points);
+    return $id === null ? null : ['type' => 'power', 'id' => $id, 'kilde' => $points[$id]['name'] . " ($id) × tid"];
+}
+
+/** Eltilskud i kWh de seneste $seconds sekunder: ['kwh', 'covered', 'kilde'] eller null. */
 function addition_kwh(array $points, int $seconds): ?array
 {
-    $re  = '/tilskud|additional|el-?patron|ekstra ?varme|add\.? ?heat|immersion|elvarme/iu';
-    $cfg = cfg('noegletal') ?? [];
-
-    // 1) kWh-tæller (fra config eller fundet automatisk)
-    $counters = !empty($cfg['tilskud_kwh_id']) && isset($points[(int)$cfg['tilskud_kwh_id']])
-        ? [(int)$cfg['tilskud_kwh_id']]
-        // ikke fx "Varme, inklusive internt tilskud" – det er al varme, ikke kun tilskuddet
-        : array_values(array_filter(find_points($points, $re, ['kWh', 'MWh']),
-            fn($id) => !preg_match('/inklusive|inkl\.?\b|including|incl\.?\b|kun kompressor|seneste time|last hour/iu', str_replace("\u{AD}", '', $points[$id]['name']))));
-    foreach ($counters as $counter) {
-        $c = counter_change([$counter], $points, $seconds);
-        if ($c) {
-            return ['kwh' => $c[0], 'covered' => $c[1], 'kilde' => $points[$counter]['name'] . " ($counter)"];
-        }
+    $src = addition_source($points);
+    if (!$src) {
+        return null;
     }
-
-    // 2) effekt × tid. Uden config springes parametre over, der har stået på samme værdi
-    //    (> 0) hele døgnet – det er typisk en indstillet maks.-effekt, ikke det faktiske tilskud.
-    $fromCfg = !empty($cfg['tilskud_id']) && isset($points[(int)$cfg['tilskud_id']]);
-    $powers = $fromCfg ? [(int)$cfg['tilskud_id']] : find_points($points, $re, ['kW', 'W']);
-    foreach ($powers as $power) {
-        $day = reading_stats($power, 86400);
-        if (!$fromCfg && $day && $day['avg'] > 0 && $day['max'] - $day['min'] < 1e-6 && $day['covered'] > 6 * 3600) {
-            continue;
-        }
-        $s = reading_stats($power, $seconds);
-        if (!$s) {
-            continue;
-        }
-        $kw = $points[$power]['unit'] === 'W' ? $s['avg'] / 1000 : $s['avg'];
-        $covered = min($seconds, $s['covered']);
-        return ['kwh' => $kw * $covered / 3600, 'covered' => $covered, 'kilde' => $points[$power]['name'] . " ($power) – gns. effekt"];
+    if ($src['type'] === 'counter') {
+        $c = counter_change([$src['id']], $points, $seconds);
+        return $c ? ['kwh' => $c[0], 'covered' => $c[1], 'kilde' => $src['kilde']] : null;
     }
-    return null;
+    $now = time();
+    $s = reading_stats($src['id'], $seconds);
+    if (!$s) {
+        return null;
+    }
+    return ['kwh' => array_sum(power_kwh_hourly($src['id'], $points, $now - $seconds, $now)),
+            'covered' => min($seconds, $s['covered']), 'kilde' => $src['kilde']];
 }
 
 /* ---------------------------------------------------------------------------
@@ -811,33 +807,16 @@ function keyfig_tiles(array $points, array $selection): array
  * Graf for ét beregnet nøgletal (klik på feltet på oversigten)
  * ------------------------------------------------------------------------- */
 
-/** Eltilskud i kWh pr. time i [from, to): fra kWh-tæller, ellers timegennemsnit af effekten. */
+/** Eltilskud i kWh pr. time i [from, to). */
 function addition_hourly(array $points, int $from, int $to): array
 {
-    $info = addition_kwh($points, 86400);
-    if (!$info || !preg_match('/\((\d+)\)/', $info['kilde'], $m)) {
+    $src = addition_source($points);
+    if (!$src) {
         return [];
     }
-    $id = (int)$m[1];
-    if (in_array($points[$id]['unit'], ['kWh', 'MWh'], true)) {
-        return counter_deltas([$id], $points, $from, $to);
-    }
-    $f = $points[$id]['unit'] === 'W' ? 0.001 : 1.0;
-    $st = db()->prepare('SELECT hour_ts, avg_value FROM ' . t('Hourly') . ' WHERE parameter_id = ? AND hour_ts >= ? AND hour_ts < ? ORDER BY hour_ts');
-    $st->execute([$id, intdiv($from, 3600) * 3600, $to]);
-    $out = [];
-    foreach ($st as $r) {
-        $out[(int)$r['hour_ts']] = (float)$r['avg_value'] * $f; // kW i gennemsnit over en time = kWh
-    }
-    // Timer der endnu ikke er samlet i timetabellen (fx den aktuelle) tages fra de rå målinger
-    $st = db()->prepare('SELECT FLOOR(ts / 3600) * 3600 AS h, AVG(value) AS v FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts >= ? AND ts < ? GROUP BY h');
-    $st->execute([$id, intdiv($from, 3600) * 3600, $to]);
-    foreach ($st as $r) {
-        $h = (int)$r['h'];
-        $out[$h] ??= (float)$r['v'] * $f * min(1, max(0, time() - $h) / 3600); // igangværende time: kun forløbet del
-    }
-    ksort($out);
-    return $out;
+    return $src['type'] === 'counter'
+        ? counter_deltas([$src['id']], $points, $from, $to)
+        : power_kwh_hourly($src['id'], $points, $from, min($to, time()));
 }
 
 /**
@@ -848,7 +827,7 @@ function keyfig_chart(array $points, string $key, string $range): array
 {
     $spans = ['24h' => [86400, 'hour'], '7d' => [7 * 86400, 'hour'], '30d' => [30 * 86400, 'day'], '1y' => [365 * 86400, 'week']];
     [$span, $gran] = $spans[$range] ?? $spans['24h'];
-    if (in_array($key, ['k:afrimning', 'k:internt'], true) && $range === '7d') {
+    if (in_array($key, ['k:afrimning', 'k:internt', 'k:tilskud'], true) && $range === '7d') {
         $gran = 'day'; // afrimninger pr. døgn
     }
     $to   = (intdiv(time(), 3600) + 1) * 3600;
