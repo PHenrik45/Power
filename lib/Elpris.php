@@ -575,7 +575,10 @@ function addition_kwh(array $points, int $seconds): ?array
 
     // 1) kWh-tæller (fra config eller fundet automatisk)
     $counters = !empty($cfg['tilskud_kwh_id']) && isset($points[(int)$cfg['tilskud_kwh_id']])
-        ? [(int)$cfg['tilskud_kwh_id']] : find_points($points, $re, ['kWh', 'MWh']);
+        ? [(int)$cfg['tilskud_kwh_id']]
+        // ikke fx "Varme, inklusive internt tilskud" – det er al varme, ikke kun tilskuddet
+        : array_values(array_filter(find_points($points, $re, ['kWh', 'MWh']),
+            fn($id) => !preg_match('/inklusive|inkl\.?\b|including|incl\.?\b|kun kompressor|seneste time|last hour/iu', str_replace("\u{AD}", '', $points[$id]['name']))));
     foreach ($counters as $counter) {
         $c = counter_change([$counter], $points, $seconds);
         if ($c) {
@@ -615,6 +618,7 @@ const KEYFIG_COMPUTED = [
     'energi'  => 'Forbrug / produktion seneste døgn',
     'pris'    => 'Pris for el seneste døgn',
     'afrimning' => 'Afrimninger seneste døgn',
+    'internt'   => 'Internt tilskud seneste døgn',
 ];
 
 function keyfig_default(array $points): array
@@ -734,6 +738,24 @@ function keyfig_tiles(array $points, array $selection): array
                     'title' => '',
                 ];
                 break;
+            case 'internt':
+                $iid = internal_addition_id($points);
+                $d = $h1 = null;
+                if ($iid !== null) {
+                    $now = time();
+                    $d  = array_sum(power_kwh_hourly($iid, $points, $now - $day, $now));
+                    $h1 = array_sum(power_kwh_hourly($iid, $points, $now - 3600, $now));
+                }
+                $tiles[] = [
+                    'key'   => $item,
+                    'chart' => $iid !== null ? 'bar' : '',
+                    'label' => KEYFIG_COMPUTED[$key],
+                    'value' => $nf($d) . ' kWh',
+                    'sub'   => $iid !== null ? 'seneste time ' . $nf($h1, 2) . ' kWh · ' . $points[$iid]['name'] . " ($iid) × tid"
+                                             : 'ikke fundet – angiv internt_tilskud_id under noegletal i config.php',
+                    'title' => '',
+                ];
+                break;
             case 'afrimning':
                 $src = defrost_source($points);
                 $n = null;
@@ -826,7 +848,7 @@ function keyfig_chart(array $points, string $key, string $range): array
 {
     $spans = ['24h' => [86400, 'hour'], '7d' => [7 * 86400, 'hour'], '30d' => [30 * 86400, 'day'], '1y' => [365 * 86400, 'week']];
     [$span, $gran] = $spans[$range] ?? $spans['24h'];
-    if ($key === 'k:afrimning' && $range === '7d') {
+    if (in_array($key, ['k:afrimning', 'k:internt'], true) && $range === '7d') {
         $gran = 'day'; // afrimninger pr. døgn
     }
     $to   = (intdiv(time(), 3600) + 1) * 3600;
@@ -873,6 +895,13 @@ function keyfig_chart(array $points, string $key, string $range): array
                 }
                 $series['COP'] = $cop;
             }
+            break;
+        case 'k:internt':
+            $iid = internal_addition_id($points);
+            if ($iid === null) {
+                return ['error' => 'Ingen parameter for internt tilskud fundet'];
+            }
+            $series['Internt tilskud'] = $group(power_kwh_hourly($iid, $points, $from, min($to, time())));
             break;
         case 'k:afrimning':
             $unit = 'stk';
@@ -1260,5 +1289,66 @@ function energilog(array $points): array
         ];
     }
     return ['rows' => $rows, 'first' => $first, 'use' => $use, 'prod' => $prod, 'effekt' => current_power($points)];
+}
+
+/* ---------------------------------------------------------------------------
+ * Internt tilskud: effekt (kW) lagt sammen over tid = energi (kWh)
+ * ------------------------------------------------------------------------- */
+
+/** Parameteren for effekten af det interne tilskud ('internt_tilskud_id' i config, ellers efter navn). */
+function internal_addition_id(array $points): ?int
+{
+    $cfgId = cfg_find('internt_tilskud_id');
+    if ($cfgId !== '' && isset($points[(int)$cfgId])) {
+        return (int)$cfgId;
+    }
+    return find_points($points, '/effekt internt tilskud|internt tilskud.*effekt|internal addition.*power|power.*internal addition/iu', ['kW', 'W'])[0] ?? null;
+}
+
+/**
+ * Energi pr. time i [from, to) ud fra en effekt-parameter: hver måling gælder frem til den næste
+ * (højst 30 min – længere huller tælles ikke med). Returnerer [hour_ts => kWh].
+ */
+function power_kwh_hourly(int $id, array $points, int $from, int $to): array
+{
+    $f = ($points[$id]['unit'] ?? '') === 'W' ? 0.001 : 1.0;
+    $maxGap = 1800;
+    $prev = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts < ? ORDER BY ts DESC LIMIT 1');
+    $prev->execute([$id, $from]);
+    $rows = [];
+    if ($r = $prev->fetch()) {
+        $rows[] = [(int)$r['ts'], (float)$r['value']];
+    }
+    $st = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts >= ? AND ts < ? ORDER BY ts');
+    $st->execute([$id, $from, $to]);
+    foreach ($st as $r) {
+        $rows[] = [(int)$r['ts'], (float)$r['value']];
+    }
+    // Seneste måling gælder frem til nu (hvis den er frisk)
+    if ($rows) {
+        $end = min($to, time());
+        [$lt] = end($rows);
+        if ($end > $lt && $end - $lt <= $maxGap) {
+            $rows[] = [$end, 0.0];
+        }
+    }
+    $out = [];
+    for ($i = 0; $i + 1 < count($rows); $i++) {
+        [$t1, $v] = $rows[$i];
+        $t2 = $rows[$i + 1][0];
+        if ($t2 - $t1 > $maxGap) {
+            continue;
+        }
+        $a = max($t1, $from);
+        $b = min($t2, $to);
+        while ($a < $b) { // fordel over timeskift
+            $h = intdiv($a, 3600) * 3600;
+            $e = min($b, $h + 3600);
+            $out[$h] = ($out[$h] ?? 0.0) + $v * $f * ($e - $a) / 3600;
+            $a = $e;
+        }
+    }
+    ksort($out);
+    return $out;
 }
 
