@@ -4,7 +4,7 @@ require __DIR__ . '/lib/bootstrap.php';
 require __DIR__ . '/lib/Elpris.php';
 require_login();
 
-$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'energilog'], true) ? $_GET['side'] : 'oversigt';
+$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'energilog', 'varmekreds'], true) ? $_GET['side'] : 'oversigt';
 $error = null;
 $points = $members = $alarms = $history = [];
 $lastCollect = null;
@@ -81,6 +81,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
   <nav>
     <a href="./" class="<?= $side === 'oversigt' ? 'on' : '' ?>">Oversigt</a>
     <a href="?side=energilog" class="<?= $side === 'energilog' ? 'on' : '' ?>">Energilog</a>
+    <a href="?side=varmekreds" class="<?= $side === 'varmekreds' ? 'on' : '' ?>">Varmekreds</a>
     <a href="?side=elpris" class="<?= $side === 'elpris' ? 'on' : '' ?>">Elpris</a>
     <a href="?side=alle" class="<?= $side === 'alle' ? 'on' : '' ?>">Alle parametre</a>
   </nav>
@@ -89,6 +90,45 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
 <main>
 <?php if ($error): ?>
   <div class="card alarm"><?= h($error) ?></div>
+<?php elseif ($side === 'varmekreds'):
+    $vk = heating_circuit_ids($points);
+    $val = fn(?int $id) => $id !== null ? point_display($points[$id]) : '–';
+    $nm  = fn(?int $id) => $id !== null ? $points[$id]['name'] . " ($id)" : 'ikke fundet';
+    $diff = $vk['bt12'] !== null && $vk['bt3'] !== null && $points[$vk['bt12']]['value'] !== null && $points[$vk['bt3']]['value'] !== null
+        ? (float)$points[$vk['bt12']]['value'] - (float)$points[$vk['bt3']]['value'] : null;
+?>
+  <div class="ranges" role="group" aria-label="Periode">
+    <?php foreach (['24h' => '24 timer', '7d' => '7 dage', '30d' => '30 dage', '1y' => '1 år'] as $k => $label): ?>
+      <button type="button" data-vrange="<?= $k ?>" class="<?= $k === '24h' ? 'on' : '' ?>"><?= $label ?></button>
+    <?php endforeach; ?>
+  </div>
+  <section class="card" id="varmekreds" data-gp1="<?= (int)$vk['gp1'] ?>" data-bt12="<?= (int)$vk['bt12'] ?>" data-bt3="<?= (int)$vk['bt3'] ?>">
+    <h2>Tilstoppet varmekreds?</h2>
+    <p class="hint">Tegn på en tilstoppet varmekreds (snavsfilter, luft, lukkede ventiler): cirkulationspumpen GP1 skal køre
+      hurtigt for at få vandet rundt, og temperaturforskellen mellem fremløb (BT12) og retur (BT3) bliver lille.
+      Vurder kun tallene, mens kompressoren kører.</p>
+    <div class="tiles">
+      <div class="tile" title="<?= h($nm($vk['gp1'])) ?>"><div class="label">GP1 hastighed nu</div><div class="value"><?= h($val($vk['gp1'])) ?></div><div class="sub">normal ca. 30 % · over 70 % unormal</div></div>
+      <div class="tile" title="<?= h($nm($vk['bt12'])) ?>"><div class="label">BT12 fremløb kondensator</div><div class="value"><?= h($val($vk['bt12'])) ?></div></div>
+      <div class="tile" title="<?= h($nm($vk['bt3'])) ?>"><div class="label">BT3 retur</div><div class="value"><?= h($val($vk['bt3'])) ?></div></div>
+      <div class="tile<?= $diff !== null && $diff < 2 ? ' bad' : '' ?>"><div class="label">BT12 − BT3 nu</div><div class="value"><?= $diff === null ? '–' : h(number_format($diff, 1, ',', '.')) . ' °C' ?></div><div class="sub">under 2 °C unormal</div></div>
+    </div>
+
+    <h3>Cirkulationspumpe GP1</h3>
+    <div class="chart"><canvas id="vk-gp1"></canvas></div>
+
+    <div class="row" style="margin-top:18px">
+      <h3 style="margin:0">Fremløb og retur</h3>
+      <span class="ranges" role="group" aria-label="Visning" style="margin:0">
+        <button type="button" data-vview="diff" class="on">BT12 − BT3</button>
+        <button type="button" data-vview="temps">BT12 og BT3</button>
+      </span>
+    </div>
+    <div class="chart"><canvas id="vk-temp"></canvas></div>
+    <p class="hint">GP1: <?= h($nm($vk['gp1'])) ?> · BT12: <?= h($nm($vk['bt12'])) ?> · BT3: <?= h($nm($vk['bt3'])) ?>.
+      Vælg selv med <code>'gp1_id'</code>, <code>'bt12_id'</code> og <code>'bt3_id'</code> i config.php.</p>
+  </section>
+
 <?php elseif ($side === 'energilog'):
     $el = energilog($points);
     $f = fn(?float $v, int $d = 1) => $v === null ? '–' : number_format($v, $d, ',', '.');

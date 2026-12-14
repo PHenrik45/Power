@@ -153,3 +153,7 @@ td.center { text-align: center; }
 .el-row small { display: block; color: var(--muted); font-size: 12px; }
 .el-extra { color: var(--muted); font-size: 13px; padding-top: 0; }
 
+/* Varmekreds */
+.tile.bad { background: #fdecec; }
+.tile.bad .value { color: #c0392b; }
+

@@ -297,6 +297,7 @@
 
   loadAll();
   initKeyfigChart();
+  initVarmekreds();
   var energyCanvas = document.getElementById('energy-chart');
   if (energyCanvas) initEnergy(energyCanvas);
   // Genindlæs siden hvert 5. minut, så kort og alarmer også opdateres
@@ -435,6 +436,120 @@
 
   // Faste søjlegrafer (fx afrimninger pr. døgn under Drift)
   document.querySelectorAll('canvas.kf-bars').forEach(function (c) { barChart(c, c.dataset.key, c.dataset.range); });
+
+  // --- Varmekreds: GP1 og BT12 − BT3 med grænser ---
+  // Plugin der tegner vandrette grænser og et farvet "unormalt" område
+  var refZones = {
+    id: 'refZones',
+    beforeDatasetsDraw: function (chart, args, o) {
+      var y = chart.scales.y, a = chart.chartArea, ctx = chart.ctx;
+      if (!y || !o) return;
+      ctx.save();
+      (o.bands || []).forEach(function (b) {
+        var top = y.getPixelForValue(b.to === undefined ? y.max : b.to), bot = y.getPixelForValue(b.from === undefined ? y.min : b.from);
+        top = Math.max(a.top, Math.min(a.bottom, top)); bot = Math.max(a.top, Math.min(a.bottom, bot));
+        ctx.fillStyle = b.color; ctx.fillRect(a.left, top, a.right - a.left, bot - top);
+      });
+      (o.lines || []).forEach(function (l) {
+        var py = y.getPixelForValue(l.y);
+        if (py < a.top || py > a.bottom) return;
+        ctx.strokeStyle = l.color; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(a.left, py); ctx.lineTo(a.right, py); ctx.stroke();
+        ctx.setLineDash([]); ctx.fillStyle = l.color; ctx.font = '12px system-ui, sans-serif';
+        ctx.textAlign = 'right'; ctx.fillText(l.label, a.right - 4, py - 4);
+      });
+      ctx.restore();
+    },
+  };
+
+  function initVarmekreds() {
+    var box = document.getElementById('varmekreds');
+    if (!box) return;
+    var ids = { gp1: +box.dataset.gp1, bt12: +box.dataset.bt12, bt3: +box.dataset.bt3 };
+    var range = '24h', view = 'diff', data = null;
+    try { view = sessionStorage.getItem('vp-vk-view') || 'diff'; range = sessionStorage.getItem('vp-vk-range') || '24h'; } catch (e) {}
+
+    function timeScale() {
+      return { type: 'time', grid: { display: false },
+        time: { unit: range === '24h' ? 'hour' : (range === '1y' ? 'month' : 'day'), displayFormats: { hour: 'HH:mm', day: 'd/M', month: 'MMM yy' } } };
+    }
+    function opts(yTitle, zones, yMin, yMax) {
+      return {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: { mode: 'index', intersect: false },
+        scales: { x: timeScale(), y: { title: { display: true, text: yTitle }, suggestedMin: yMin, suggestedMax: yMax } },
+        plugins: {
+          refZones: zones,
+          legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } },
+          tooltip: { callbacks: { label: function (c) { return c.dataset.label + ': ' + fmt(c.parsed.y, c.dataset.unit); } } },
+        },
+      };
+    }
+    function series(id) {
+      var s = (data.series || []).filter(function (x) { return x.id === id; })[0];
+      return s ? s.data : [];
+    }
+    function line(label, pts, color, unit) {
+      return { label: label, unit: unit, data: pts.map(function (p) { return { x: p[0], y: p[1] }; }),
+        borderColor: color, backgroundColor: color + '22', borderWidth: 2, pointRadius: 0, tension: 0.2 };
+    }
+
+    function drawGp1() {
+      var c = document.getElementById('vk-gp1');
+      if (c._chart) c._chart.destroy();
+      c._chart = new Chart(c, { type: 'line', plugins: [refZones],
+        data: { datasets: [line('GP1 hastighed', series(ids.gp1), '#2a78d6', '%')] },
+        options: opts('%', { bands: [{ from: 70, to: 100, color: 'rgba(214,69,69,0.10)' }],
+          lines: [{ y: 30, color: '#1ea672', label: 'normal 30 %' }, { y: 70, color: '#d64545', label: 'unormal over 70 %' }] }, 0, 100) });
+    }
+
+    function drawTemp() {
+      var c = document.getElementById('vk-temp');
+      if (c._chart) c._chart.destroy();
+      var cfg;
+      if (view === 'diff') {
+        var ret = {};
+        series(ids.bt3).forEach(function (p) { ret[p[0]] = p[1]; });
+        var diff = series(ids.bt12).filter(function (p) { return ret[p[0]] !== undefined; })
+          .map(function (p) { return [p[0], Math.round((p[1] - ret[p[0]]) * 10) / 10]; });
+        cfg = { type: 'line', plugins: [refZones],
+          data: { datasets: [line('BT12 − BT3', diff, '#a05fd1', '°C')] },
+          options: opts('°C', { bands: [{ to: 2, color: 'rgba(214,69,69,0.10)' }],
+            lines: [{ y: 2, color: '#d64545', label: 'under 2 °C unormal' }] }, 0, 6) };
+      } else {
+        cfg = { type: 'line',
+          data: { datasets: [line('BT12 fremløb', series(ids.bt12), '#e8743b', '°C'), line('BT3 retur', series(ids.bt3), '#2a78d6', '°C')] },
+          options: opts('°C', null) };
+      }
+      c._chart = makeChart(c, 'varmekreds:' + view, cfg);
+    }
+
+    function load() {
+      fetch('api.php?ids=' + [ids.gp1, ids.bt12, ids.bt3].filter(Boolean).join(',') + '&range=' + range, { credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { data = j; drawGp1(); drawTemp(); })
+        .catch(function () { document.getElementById('vk-gp1').parentNode.setAttribute('data-error', 'Kunne ikke hente grafdata'); });
+    }
+    function remember() { try { sessionStorage.setItem('vp-vk-view', view); sessionStorage.setItem('vp-vk-range', range); } catch (e) {} }
+
+    document.querySelectorAll('[data-vrange]').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.vrange === range);
+      b.addEventListener('click', function () {
+        range = b.dataset.vrange; remember();
+        document.querySelectorAll('[data-vrange]').forEach(function (x) { x.classList.toggle('on', x === b); });
+        load();
+      });
+    });
+    document.querySelectorAll('[data-vview]').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.vview === view);
+      b.addEventListener('click', function () {
+        view = b.dataset.vview; remember();
+        document.querySelectorAll('[data-vview]').forEach(function (x) { x.classList.toggle('on', x === b); });
+        if (data) drawTemp();
+      });
+    });
+    load();
+  }
 
   // --- Klik på et nøgletal: graf med kun den værdi lige under felterne ---
   function initKeyfigChart() {
