@@ -66,6 +66,7 @@ return [
         'kompressor_id'  => null,   // kompressorfrekvens (Hz)
         'tilskud_kwh_id' => null,   // kWh-tæller for eltilskud (foretrækkes)
         'tilskud_id'     => null,   // ellers: effekt for eltilskud (kW/W)
+        'internt_tilskud_id' => null, // effekt for internt tilskud (kW) – lægges sammen til kWh pr. døgn
         'afrimning_id'     => null, // parameter der viser afrimning (tæller, status eller driftstilstand)
         'afrimning_vaerdi' => null, // ved driftstilstand: teksten der betyder afrimning, fx 'Afrimning'
     ],

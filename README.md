@@ -97,3 +97,10 @@ Tallene er tællernes værdi nu minus værdien før periodens start. Er der ikke
 start, regnes fra 0 (som appen gør for en ny varmepumpe), markeret med *. Effekten kan vælges med
 `'effekt_id'` under `'noegletal'` i `config.php`.
 
+## Internt tilskud
+
+Beregnet nøgletal **"Internt tilskud seneste døgn"**: effekten af det interne tilskud (fx
+"Effekt internt tilskud", kW) lagt sammen over tid til kWh. Hver måling gælder frem til den næste
+(huller over 30 min tælles ikke med). Klik på feltet for kWh pr. time/døgn/uge.
+Vælg parameteren med `'internt_tilskud_id'` under `'noegletal'` i `config.php`.
+
