@@ -1331,3 +1331,28 @@ function power_kwh_hourly(int $id, array $points, int $from, int $to): array
     return $out;
 }
 
+/* ---------------------------------------------------------------------------
+ * Varmekreds (tilstoppet varmekreds): GP1-hastighed og BT12 − BT3
+ * ------------------------------------------------------------------------- */
+
+/** Id'er for GP1 (%), BT12 og BT3 – fra config ('gp1_id', 'bt12_id', 'bt3_id') eller efter navn. */
+function heating_circuit_ids(array $points): array
+{
+    $pick = function (string $cfgKey, string $re, array $units) use ($points): ?int {
+        $c = cfg_find($cfgKey);
+        if ($c !== '' && isset($points[(int)$c])) {
+            return (int)$c;
+        }
+        $ids = find_points($points, $re, $units);
+        // foretræk den faktiske hastighed frem for en indstilling/status
+        usort($ids, fn($a, $b) => (int)!preg_match('/hastighed|speed/iu', $points[$a]['name'])
+            <=> (int)!preg_match('/hastighed|speed/iu', $points[$b]['name']));
+        return $ids[0] ?? null;
+    };
+    return [
+        'gp1'  => $pick('gp1_id', '/\bGP1\b/u', ['%']),
+        'bt12' => $pick('bt12_id', '/\bBT12\b/u', ['°C']),
+        'bt3'  => $pick('bt3_id', '/\bBT3\b/u', ['°C']),
+    ];
+}
+

@@ -104,3 +104,10 @@ Beregnet nøgletal **"Internt tilskud seneste døgn"**: effekten af det interne 
 (huller over 30 min tælles ikke med). Klik på feltet for kWh pr. time/døgn/uge.
 Vælg parameteren med `'internt_tilskud_id'` under `'noegletal'` i `config.php`.
 
+## Varmekreds
+
+Menupunktet **Varmekreds** hjælper med at opdage en tilstoppet varmekreds: en kurve for
+cirkulationspumpen GP1 (ca. 30 % er normalt, over 70 % unormalt) og en graf, der skifter mellem
+BT12 − BT3 (under 2 °C er unormalt) og de to temperaturer. Parametrene findes efter navn og kan
+vælges med `'gp1_id'`, `'bt12_id'` og `'bt3_id'` i `config.php`.
+
