@@ -1345,8 +1345,10 @@ function heating_circuit_ids(array $points): array
         }
         $ids = find_points($points, $re, $units);
         // foretræk den faktiske hastighed frem for en indstilling/status
-        usort($ids, fn($a, $b) => (int)!preg_match('/hastighed|speed/iu', $points[$a]['name'])
-            <=> (int)!preg_match('/hastighed|speed/iu', $points[$b]['name']));
+        // (målinger, der gemmes hver gang, frem for indstillinger der kun gemmes ved ændring)
+        $rank = fn($id) => (int)!preg_match('/hastighed|speed/iu', str_replace("\u{AD}", '', $points[$id]['name']))
+            + 2 * (int)$points[$id]['writable'];
+        usort($ids, fn($a, $b) => $rank($a) <=> $rank($b));
         return $ids[0] ?? null;
     };
     return [

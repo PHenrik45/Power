@@ -489,16 +489,21 @@
       var s = (data.series || []).filter(function (x) { return x.id === id; })[0];
       return s ? s.data : [];
     }
-    function line(label, pts, color, unit) {
+    function stepped(id) {
+      var s = (data.series || []).filter(function (x) { return x.id === id; })[0];
+      return !!(s && s.stepped);
+    }
+    function line(label, pts, color, unit, step) {
       return { label: label, unit: unit, data: pts.map(function (p) { return { x: p[0], y: p[1] }; }),
-        borderColor: color, backgroundColor: color + '22', borderWidth: 2, pointRadius: 0, tension: 0.2 };
+        borderColor: color, backgroundColor: color + '22', borderWidth: 2, pointRadius: 0,
+        tension: step ? 0 : 0.2, stepped: !!step };
     }
 
     function drawGp1() {
       var c = document.getElementById('vk-gp1');
       if (c._chart) c._chart.destroy();
       c._chart = new Chart(c, { type: 'line', plugins: [refZones],
-        data: { datasets: [line('GP1 hastighed', series(ids.gp1), '#2a78d6', '%')] },
+        data: { datasets: [line('GP1 hastighed', series(ids.gp1), '#2a78d6', '%', stepped(ids.gp1))] },
         options: opts('%', { bands: [{ from: 70, to: 100, color: 'rgba(214,69,69,0.10)' }],
           lines: [{ y: 30, color: '#1ea672', label: 'normal 30 %' }, { y: 70, color: '#d64545', label: 'unormal over 70 %' }] }, 0, 100) });
     }
