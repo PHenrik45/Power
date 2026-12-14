@@ -108,7 +108,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
       hurtigt for at få vandet rundt, og temperaturforskellen mellem fremløb (BT12) og retur (BT3) bliver lille.
       Vurder kun tallene, mens kompressoren kører.</p>
     <div class="tiles">
-      <div class="tile" title="<?= h($nm($vk['gp1'])) ?>"><div class="label">GP1 hastighed nu</div><div class="value"><?= h($val($vk['gp1'])) ?></div><div class="sub">normal ca. 30 % · over 70 % unormal</div></div>
+      <div class="tile" title="<?= h($nm($vk['gp1'])) ?>"><div class="label">GP1 hastighed nu</div><div class="value"><?= h($val($vk['gp1'])) ?></div><div class="sub">normal 50 % og derunder · over 70 % unormal</div></div>
       <div class="tile" title="<?= h($nm($vk['bt12'])) ?>"><div class="label">BT12 fremløb kondensator</div><div class="value"><?= h($val($vk['bt12'])) ?></div></div>
       <div class="tile" title="<?= h($nm($vk['bt3'])) ?>"><div class="label">BT3 retur</div><div class="value"><?= h($val($vk['bt3'])) ?></div></div>
       <div class="tile<?= $diff !== null && $diff < 2 ? ' bad' : '' ?>"><div class="label">BT12 − BT3 nu</div><div class="value"><?= $diff === null ? '–' : h(number_format($diff, 1, ',', '.')) . ' °C' ?></div><div class="sub">under 2 °C unormal</div></div>

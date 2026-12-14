@@ -504,8 +504,8 @@
       if (c._chart) c._chart.destroy();
       c._chart = new Chart(c, { type: 'line', plugins: [refZones],
         data: { datasets: [line('GP1 hastighed', series(ids.gp1), '#2a78d6', '%', stepped(ids.gp1))] },
-        options: opts('%', { bands: [{ from: 70, to: 100, color: 'rgba(214,69,69,0.10)' }],
-          lines: [{ y: 30, color: '#1ea672', label: 'normal 30 %' }, { y: 70, color: '#d64545', label: 'unormal over 70 %' }] }, 0, 100) });
+        options: opts('%', { bands: [{ from: 0, to: 50, color: 'rgba(30,166,114,0.08)' }, { from: 70, to: 100, color: 'rgba(214,69,69,0.10)' }],
+          lines: [{ y: 50, color: '#1ea672', label: 'normal 50 % og derunder' }, { y: 70, color: '#d64545', label: 'unormal over 70 %' }] }, 0, 100) });
     }
 
     function drawTemp() {
