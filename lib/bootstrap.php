@@ -1,7 +1,63 @@
 <?php
 declare(strict_types=1);
+// Kun til include: direkte kald giver 404
+if (realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === __FILE__) { http_response_code(404); exit; }
 
 date_default_timezone_set('Europe/Copenhagen');
+
+/** Kører scriptet som cron (php-cli eller php-cgi uden webserver)? */
+function is_cli(): bool
+{
+    return PHP_SAPI === 'cli' || empty($_SERVER['REQUEST_METHOD']);
+}
+
+/**
+ * Det aktive nummer (= én varmepumpe/husstand). På web kommer det KUN fra adgangssystemet
+ * ($bruger['nummer']); i cron sættes det af collect.php for hver forbundet varmepumpe.
+ */
+final class Nummer
+{
+    private static ?int $n = null;
+
+    public static function set(?int $n): void
+    {
+        self::$n = $n;
+    }
+
+    public static function get(): ?int
+    {
+        return self::$n;
+    }
+}
+
+/** Det aktive nummer til databasekald. Kaster en fejl, hvis intet nummer er valgt. */
+function nummer(): int
+{
+    $n = Nummer::get();
+    if ($n === null) {
+        throw new LogicException('Intet nummer valgt');
+    }
+    return $n;
+}
+
+/** Brugeren fra adgangssystemet (kun web). */
+function bruger(): ?array
+{
+    return $GLOBALS['vp_bruger'] ?? null;
+}
+
+// --- Adgang: alle web-kald går gennem domænets fælles adgangssystem ---
+if (!is_cli()) {
+    require dirname(__DIR__, 3) . '/Web/admin/adgang.php';
+    $GLOBALS['vp_bruger'] = adgang_kraev();
+    if (session_status() === PHP_SESSION_NONE) {
+        session_start();
+    }
+    header('Cache-Control: no-store');
+    $n = $GLOBALS['vp_bruger']['nummer'] ?? null;
+    Nummer::set($n === null ? null : (int)$n);
+    unset($n);
+}
 
 function cfg(?string $key = null)
 {
@@ -64,18 +120,84 @@ function db(): PDO
     return $pdo;
 }
 
-function meta_get(string $key): ?string
+/** Værdi i Meta for det aktive nummer (eller et bestemt nummer; 0 = fælles for hele siden). */
+function meta_get(string $key, ?int $nr = null): ?string
 {
-    $st = db()->prepare('SELECT v FROM ' . t('Meta') . ' WHERE k = ?');
-    $st->execute([$key]);
+    $st = db()->prepare('SELECT v FROM ' . t('Meta') . ' WHERE nummer = ? AND k = ?');
+    $st->execute([$nr ?? nummer(), $key]);
     $v = $st->fetchColumn();
     return $v === false ? null : $v;
 }
 
-function meta_set(string $key, string $value): void
+function meta_set(string $key, string $value, ?int $nr = null): void
 {
-    db()->prepare('INSERT INTO ' . t('Meta') . ' (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)')
-        ->execute([$key, $value]);
+    db()->prepare('INSERT INTO ' . t('Meta') . ' (nummer, k, v) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)')
+        ->execute([$nr ?? nummer(), $key, $value]);
+}
+
+function meta_delete(string $key, ?int $nr = null): void
+{
+    db()->prepare('DELETE FROM ' . t('Meta') . ' WHERE nummer = ? AND k = ?')->execute([$nr ?? nummer(), $key]);
+}
+
+/** Nummeret for den oprindelige installation (dine egne data). Standard 1. */
+function ejer_nummer(): int
+{
+    return (int)(cfg_find('ejer_nummer') ?: 1);
+}
+
+/** Som cfg_find, men returnerer også lister (fx 'forbrug_id' => [1, 2]). null hvis ikke fundet. */
+function cfg_any(string $name, ?array $arr = null)
+{
+    $arr ??= cfg();
+    $want = strtolower(str_replace(['-', ' '], '_', $name));
+    foreach ($arr as $k => $v) {
+        if (is_string($k) && strtolower(str_replace(['-', ' '], '_', trim($k))) === $want && (is_scalar($v) || (is_array($v) && $v === array_values($v)))) {
+            return $v;
+        }
+    }
+    foreach ($arr as $v) {
+        if (is_array($v) && $v !== array_values($v) && ($found = cfg_any($name, $v)) !== null) {
+            return $found;
+        }
+    }
+    return null;
+}
+
+/** Personlige indstillinger for det aktive nummer (siden "Indstillinger"). */
+function indstillinger(?array $set = null): array
+{
+    static $cache = [];
+    $n = nummer();
+    if ($set !== null) {
+        meta_set('indstillinger', json_encode($set, JSON_UNESCAPED_UNICODE));
+        $cache[$n] = $set;
+    }
+    return $cache[$n] ??= (json_decode((string)meta_get('indstillinger'), true) ?: []);
+}
+
+/** Indstilling: personlig værdi, ellers fra config.php (fælles standard, fx prisområde). */
+function opt(string $key)
+{
+    $v = indstillinger()[$key] ?? null;
+    return $v !== null && $v !== '' ? $v : cfg_any($key);
+}
+
+/**
+ * Parameter-id: personlig værdi, ellers fra config.php – men kun for ejerens nummer,
+ * da id'er i config.php hører til ejerens varmepumpe. Andre numre finder dem efter navn.
+ */
+function opt_id(string $key): string
+{
+    $v = indstillinger()[$key] ?? null;
+    if ($v !== null && $v !== '') {
+        return trim((string)$v);
+    }
+    if (nummer() !== ejer_nummer()) {
+        return '';
+    }
+    $c = cfg_any($key);
+    return is_array($c) ? implode(',', $c) : trim((string)$c);
 }
 
 /**
@@ -95,12 +217,28 @@ function check_tables(): void
         } catch (PDOException $e) {
             $configured = isset((cfg('tables') ?? [])[$syn]);
             $missing[] = trim(t($syn), '`') . " ('$syn'" . ($configured ? '' : ' mangler under \'tables\' i config.php') . ')';
+            continue;
+        }
+        try {
+            db()->query('SELECT nummer FROM ' . t($syn) . ' LIMIT 0');
+        } catch (PDOException $e) {
+            $noCol[] = trim(t($syn), '`');
         }
     }
     if ($missing) {
         throw new RuntimeException('Tabel findes ikke: ' . implode(', ', $missing) . '. Opret den selv (se schema.sql) eller ret navnet i config.php.');
     }
+    if (!empty($noCol)) {
+        throw new RuntimeException('Tabel findes ikke med kolonnen nummer: ' . implode(', ', $noCol) . '. Kør SQL\'en til brugerstyring (se schema.sql).');
+    }
     $ok = true;
+}
+
+/** Kom POST-kaldet fra sidens egen side? (beskytter mod at andre sites gemmer på brugerens vegne) */
+function same_origin(): bool
+{
+    $origin = $_SERVER['HTTP_ORIGIN'] ?? $_SERVER['HTTP_REFERER'] ?? '';
+    return $origin !== '' && parse_url($origin, PHP_URL_HOST) === parse_url('http://' . ($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST);
 }
 
 /** Filsti med versionsnummer (ændringstid), så browseren henter ny CSS/JS efter en opdatering. */
@@ -113,21 +251,6 @@ function asset(string $path): string
 function h(?string $s): string
 {
     return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
-}
-
-function require_login(): void
-{
-    $a = cfg('adgang') ?? [];
-    if (empty($a['bruger'])) {
-        return;
-    }
-    $u = $_SERVER['PHP_AUTH_USER'] ?? '';
-    $p = $_SERVER['PHP_AUTH_PW'] ?? '';
-    if (!hash_equals((string)$a['bruger'], $u) || !hash_equals((string)$a['kode'], $p)) {
-        header('WWW-Authenticate: Basic realm="Varmepumpe"');
-        http_response_code(401);
-        exit('Adgang nægtet');
-    }
 }
 
 /**
@@ -175,7 +298,7 @@ function sections(): array
 /** Returnerer ['temperaturer' => [parameter_id, ...], ...] */
 function section_members(array $points): array
 {
-    $override = cfg('visning') ?? [];
+    $override = nummer() === ejer_nummer() ? (cfg('visning') ?? []) : [];
     $out = [];
     foreach (sections() as $key => $s) {
         if (!empty($override[$key])) {
@@ -226,7 +349,9 @@ function section_members(array $points): array
 
 function load_points(): array
 {
-    $rows = db()->query('SELECT * FROM ' . t('Points') . ' ORDER BY category, name')->fetchAll();
+    $st = db()->prepare('SELECT * FROM ' . t('Points') . ' WHERE nummer = ? ORDER BY category, name');
+    $st->execute([nummer()]);
+    $rows = $st->fetchAll();
     $out = [];
     foreach ($rows as $r) {
         $out[(int)$r['parameter_id']] = $r;

@@ -1,5 +1,7 @@
 <?php
 declare(strict_types=1);
+// Kun til include: direkte kald giver 404
+if (realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === __FILE__) { http_response_code(404); exit; }
 
 /**
  * Elpris pr. time fra Energi Data Service (https://www.energidataservice.dk):
@@ -21,7 +23,10 @@ final class Elpris
 
     public static function settings(): array
     {
-        $c = cfg('elpris') ?? [];
+        $c = [];
+        foreach (['omraade', 'netselskab', 'tillaeg', 'moms'] as $k) {
+            $c[$k] = opt($k); // personlig indstilling, ellers config.php
+        }
         $net = $c['netselskab'] ?? 'radius';
         if (is_string($net)) {
             $net = self::NETSELSKABER[strtolower($net)] ?? self::NETSELSKABER['radius'];
@@ -31,7 +36,6 @@ final class Elpris
             'net'        => $net + ['navn' => 'Netselskab'],
             'tillaeg'    => (float)($c['tillaeg'] ?? 0.0),
             'moms'       => (float)($c['moms'] ?? 0.25),
-            'forbrug_id' => $c['forbrug_id'] ?? null,
         ];
     }
 
@@ -50,8 +54,8 @@ final class Elpris
         ];
 
         $st = db()->prepare('INSERT INTO ' . t('Prices') . '
-            (hour_ts, spot, nettarif, systemtarif, transmission, elafgift, tillaeg, total, updated)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (nummer, hour_ts, spot, nettarif, systemtarif, transmission, elafgift, tillaeg, total, updated)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE spot=VALUES(spot), nettarif=VALUES(nettarif), systemtarif=VALUES(systemtarif),
                 transmission=VALUES(transmission), elafgift=VALUES(elafgift), tillaeg=VALUES(tillaeg),
                 total=VALUES(total), updated=VALUES(updated)');
@@ -70,7 +74,7 @@ final class Elpris
                 $sum += $parts[$k] ?? 0.0;
             }
             $st->execute([
-                $h, $parts['spot'], $parts['nettarif'], $parts['systemtarif'], $parts['transmission'],
+                nummer(), $h, $parts['spot'], $parts['nettarif'], $parts['systemtarif'], $parts['transmission'],
                 $parts['elafgift'], $s['tillaeg'], round($sum * (1 + $s['moms']), 6), time(),
             ]);
             $n++;
@@ -81,6 +85,12 @@ final class Elpris
     /** Spotpris i kr/kWh pr. time (UTC-timestamp for timens start). */
     private function spot(string $area, int $from, int $to): array
     {
+        // Samme område og periode for flere numre i samme cron-kørsel: hent kun én gang
+        static $memo = [];
+        $mk = "$area|$from|$to";
+        if (isset($memo[$mk])) {
+            return $memo[$mk];
+        }
         $out = [];
         $sum = [];
         $start = gmdate('Y-m-d\TH:i', $from);
@@ -112,14 +122,14 @@ final class Elpris
         foreach ($sum as $h => $vals) {
             $out[$h] = array_sum($vals) / count($vals);
         }
-        return $out;
+        return $memo[$mk] = $out;
     }
 
     /** Prislister for en afgift/tarif (caches i 12 timer). */
     private function charge(string $gln, string $code): array
     {
         $key = 'tarif_' . md5($gln . '|' . $code);
-        $cached = json_decode((string)meta_get($key), true);
+        $cached = json_decode((string)meta_get($key, 0), true); // fælles for alle numre
         if (is_array($cached) && ($cached['t'] ?? 0) > time() - 43200) {
             return $cached['r'];
         }
@@ -140,7 +150,7 @@ final class Elpris
                 'prices' => $p,
             ];
         }
-        meta_set($key, json_encode(['t' => time(), 'r' => $records]));
+        meta_set($key, json_encode(['t' => time(), 'r' => $records]), 0);
         return $records;
     }
 
@@ -206,8 +216,9 @@ final class Elpris
  */
 function consumption_ids(array $points): array
 {
-    $cfgIds = (cfg('energi') ?? [])['forbrug_id'] ?? Elpris::settings()['forbrug_id'];
-    if ($cfgIds !== null && $cfgIds !== '' && $cfgIds !== []) {
+    $cfgIds = opt_id('forbrug_id');
+    if ($cfgIds !== '') {
+        $cfgIds = preg_split('/[\s,;]+/', $cfgIds, -1, PREG_SPLIT_NO_EMPTY);
         return array_values(array_filter(array_map('intval', (array)$cfgIds), fn($id) => isset($points[$id])));
     }
     $best = [];
@@ -251,8 +262,8 @@ function counter_deltas(array $ids, array $points, int $from, int $to): array
     $ph = implode(',', array_fill(0, count($ids), '?'));
     // Hent også et stykke før perioden, så første time kan sammenlignes med timen før
     $st = db()->prepare('SELECT parameter_id, hour_ts, min_value, max_value FROM ' . t('Hourly') . "
-        WHERE parameter_id IN ($ph) AND hour_ts >= ? AND hour_ts < ? ORDER BY hour_ts");
-    $st->execute([...$ids, $from - 3 * 86400, $to]);
+        WHERE nummer = ? AND parameter_id IN ($ph) AND hour_ts >= ? AND hour_ts < ? ORDER BY hour_ts");
+    $st->execute([nummer(), ...$ids, $from - 3 * 86400, $to]);
     $series = [];
     foreach ($st as $r) {
         $f = ($points[(int)$r['parameter_id']]['unit'] ?? '') === 'MWh' ? 1000 : 1;
@@ -341,8 +352,9 @@ function period_range(string $gran, int $offset): array
  */
 function production_ids(array $points): array
 {
-    $cfgIds = (cfg('energi') ?? [])['produktion_id'] ?? null;
-    if ($cfgIds !== null && $cfgIds !== '' && $cfgIds !== []) {
+    $cfgIds = opt_id('produktion_id');
+    if ($cfgIds !== '') {
+        $cfgIds = preg_split('/[\s,;]+/', $cfgIds, -1, PREG_SPLIT_NO_EMPTY);
         return array_values(array_filter(array_map('intval', (array)$cfgIds), fn($id) => isset($points[$id])));
     }
     $found = [];
@@ -415,8 +427,8 @@ function hourly_cost(array $ids, array $points, int $from, int $to): array
     $rows = [];
 
     // Priser
-    $st = $pdo->prepare('SELECT hour_ts, total FROM ' . t('Prices') . ' WHERE hour_ts >= ? AND hour_ts < ? ORDER BY hour_ts');
-    $st->execute([$from, $to]);
+    $st = $pdo->prepare('SELECT hour_ts, total FROM ' . t('Prices') . ' WHERE nummer = ? AND hour_ts >= ? AND hour_ts < ? ORDER BY hour_ts');
+    $st->execute([nummer(), $from, $to]);
     foreach ($st as $r) {
         $rows[(int)$r['hour_ts']] = ['kwh' => null, 'pris' => (float)$r['total'], 'kr' => null];
     }
@@ -505,7 +517,7 @@ function find_points(array $points, string $re, ?array $units = null): array
 /** Første kandidat – eller id fra config 'noegletal'. */
 function find_point(array $points, string $cfgKey, string $re, ?array $units = null): ?int
 {
-    $cfgId = (cfg('noegletal') ?? [])[$cfgKey] ?? null;
+    $cfgId = opt_id($cfgKey);
     if ($cfgId !== null && $cfgId !== '' && isset($points[(int)$cfgId])) {
         return (int)$cfgId;
     }
@@ -525,20 +537,20 @@ function counter_change(array $ids, array $points, int $seconds): ?array
     $sum = 0.0;
     $covered = $seconds;
     $found = false;
-    $latest = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE parameter_id = ? ORDER BY ts DESC LIMIT 1');
-    $before = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts <= ? ORDER BY ts DESC LIMIT 1');
-    $after  = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts > ? ORDER BY ts ASC LIMIT 1');
+    $latest = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE nummer = ? AND parameter_id = ? ORDER BY ts DESC LIMIT 1');
+    $before = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE nummer = ? AND parameter_id = ? AND ts <= ? ORDER BY ts DESC LIMIT 1');
+    $after  = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE nummer = ? AND parameter_id = ? AND ts > ? ORDER BY ts ASC LIMIT 1');
     foreach ($ids as $id) {
-        $latest->execute([$id]);
+        $latest->execute([nummer(), $id]);
         $l = $latest->fetch();
         if (!$l) {
             continue;
         }
-        $before->execute([$id, $now - $seconds]);
+        $before->execute([nummer(), $id, $now - $seconds]);
         $b = $before->fetch();
         if (!$b) {
             // Data dækker ikke hele perioden: brug første måling i perioden
-            $after->execute([$id, $now - $seconds]);
+            $after->execute([nummer(), $id, $now - $seconds]);
             $b = $after->fetch();
             if (!$b) {
                 continue;
@@ -559,8 +571,8 @@ function counter_change(array $ids, array $points, int $seconds): ?array
 function reading_stats(int $id, int $seconds): ?array
 {
     $st = db()->prepare('SELECT AVG(value) a, MAX(value) mx, MIN(value) mn, MIN(ts) t0, COUNT(*) n FROM ' . t('Readings') . '
-        WHERE parameter_id = ? AND ts >= ?');
-    $st->execute([$id, time() - $seconds]);
+        WHERE nummer = ? AND parameter_id = ? AND ts >= ?');
+    $st->execute([nummer(), $id, time() - $seconds]);
     $r = $st->fetch();
     return $r && (int)$r['n'] > 0
         ? ['avg' => (float)$r['a'], 'max' => (float)$r['mx'], 'min' => (float)$r['mn'], 'covered' => time() - (int)$r['t0']]
@@ -573,11 +585,11 @@ function reading_stats(int $id, int $seconds): ?array
  */
 function addition_source(array $points): ?array
 {
-    $counter = cfg_find('tilskud_kwh_id');
+    $counter = opt_id('tilskud_kwh_id');
     if ($counter !== '' && isset($points[(int)$counter])) {
         return ['type' => 'counter', 'id' => (int)$counter, 'kilde' => $points[(int)$counter]['name'] . " ($counter) – tæller"];
     }
-    $power = cfg_find('tilskud_id');
+    $power = opt_id('tilskud_id');
     $id = $power !== '' && isset($points[(int)$power]) ? (int)$power : internal_addition_id($points);
     return $id === null ? null : ['type' => 'power', 'id' => $id, 'kilde' => $points[$id]['name'] . " ($id) × tid"];
 }
@@ -708,7 +720,7 @@ function keyfig_tiles(array $points, array $selection): array
                     'chart' => 'bar',
                     'label' => KEYFIG_COMPUTED[$key],
                     'value' => $nf($t['kwh'] ?? null, 2) . ' / ' . $nf($d['kwh'] ?? null) . ' kWh',
-                    'sub'   => $d ? $d['kilde'] . $cov($d) : 'ikke fundet – angiv id under noegletal i config.php',
+                    'sub'   => $d ? $d['kilde'] . $cov($d) : 'ikke fundet – angiv id under Indstillinger',
                     'title' => '',
                 ];
                 break;
@@ -748,7 +760,7 @@ function keyfig_tiles(array $points, array $selection): array
                     'label' => KEYFIG_COMPUTED[$key],
                     'value' => $nf($d) . ' kWh',
                     'sub'   => $iid !== null ? 'seneste time ' . $nf($h1, 2) . ' kWh · ' . $points[$iid]['name'] . " ($iid) × tid"
-                                             : 'ikke fundet – angiv internt_tilskud_id under noegletal i config.php',
+                                             : 'ikke fundet – angiv id under Indstillinger',
                     'title' => '',
                 ];
                 break;
@@ -772,7 +784,7 @@ function keyfig_tiles(array $points, array $selection): array
                     'label' => KEYFIG_COMPUTED[$key],
                     'value' => $n === null ? '–' : (string)$n,
                     'sub'   => $src ? ($last ? 'seneste kl. ' . date('H', $last) . '-tiden · ' : '') . $src['kilde']
-                                    : 'ikke fundet – angiv afrimning_id under noegletal i config.php',
+                                    : 'ikke fundet – angiv id under Indstillinger',
                     'title' => '',
                 ];
                 break;
@@ -951,13 +963,14 @@ function enum_text(array $p, float $v): ?string
  */
 function defrost_source(array $points): ?array
 {
-    static $cache = null;
+    static $cacheAll = [];
+    $cache = &$cacheAll[nummer()];
     if ($cache !== null) {
         return $cache ?: null;
     }
-    // Findes i 'noegletal' – eller hvor som helst i config.php
-    $cfgId = cfg_find('afrimning_id');
-    $want  = cfg_find('afrimning_vaerdi');
+    // Personlig indstilling, ellers config.php (ejerens nummer)
+    $cfgId = opt_id('afrimning_id');
+    $want  = opt_id('afrimning_vaerdi');
     $GLOBALS['defrost_note'] = '';
     if ($cfgId !== '' && !isset($points[(int)$cfgId])) {
         $GLOBALS['defrost_note'] = "afrimning_id $cfgId findes ikke blandt varmepumpens parametre.";
@@ -1049,7 +1062,9 @@ function defrost_source(array $points): ?array
     // 5. Info-meddelelser fra varmepumpen
     if (!$src) {
         try {
-            $n = (int)db()->query('SELECT COUNT(*) FROM ' . t('Alarms') . " WHERE header LIKE '%afrim%' OR header LIKE '%defrost%'")->fetchColumn();
+            $ast = db()->prepare('SELECT COUNT(*) FROM ' . t('Alarms') . " WHERE nummer = ? AND (header LIKE '%afrim%' OR header LIKE '%defrost%')");
+            $ast->execute([nummer()]);
+            $n = (int)$ast->fetchColumn();
             if ($n > 0) {
                 $src = ['type' => 'alarm', 'id' => null, 'value' => null, 'kilde' => 'meddelelser "Afrimning" fra myUplink'];
             }
@@ -1095,23 +1110,25 @@ function defrost_hourly(array $src, array $points, int $from, int $to, bool $fil
         }
         $dataFrom = $out ? min(array_keys($out)) : $to;
     } elseif ($src['type'] === 'alarm') {
-        $st = $pdo->prepare('SELECT created FROM ' . t('Alarms') . " WHERE (header LIKE '%afrim%' OR header LIKE '%defrost%') AND created >= ? AND created < ?");
-        $st->execute([$from, $to]);
+        $st = $pdo->prepare('SELECT created FROM ' . t('Alarms') . " WHERE nummer = ? AND (header LIKE '%afrim%' OR header LIKE '%defrost%') AND created >= ? AND created < ?");
+        $st->execute([nummer(), $from, $to]);
         foreach ($st as $r) {
             $h = intdiv((int)$r['created'], 3600) * 3600;
             $out[$h] = ($out[$h] ?? 0) + 1;
         }
-        $first = (int)$pdo->query('SELECT MIN(created) FROM ' . t('Alarms'))->fetchColumn();
+        $fst = $pdo->prepare('SELECT MIN(created) FROM ' . t('Alarms') . ' WHERE nummer = ?');
+        $fst->execute([nummer()]);
+        $first = (int)$fst->fetchColumn();
         $dataFrom = max($from, intdiv($first ?: $to, 3600) * 3600);
     } else {
         $id = $src['id'];
         $p = $points[$id];
-        $prev = $pdo->prepare('SELECT value FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts < ? ORDER BY ts DESC LIMIT 1');
-        $prev->execute([$id, $from]);
+        $prev = $pdo->prepare('SELECT value FROM ' . t('Readings') . ' WHERE nummer = ? AND parameter_id = ? AND ts < ? ORDER BY ts DESC LIMIT 1');
+        $prev->execute([nummer(), $id, $from]);
         $last = $prev->fetchColumn();
         $last = $last === false ? null : (float)$last;
-        $st = $pdo->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts >= ? AND ts < ? ORDER BY ts');
-        $st->execute([$id, $from, $to]);
+        $st = $pdo->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE nummer = ? AND parameter_id = ? AND ts >= ? AND ts < ? ORDER BY ts');
+        $st->execute([nummer(), $id, $from, $to]);
         $firstTs = null;
         foreach ($st as $r) {
             $v = (float)$r['value'];
@@ -1146,8 +1163,8 @@ function defrost_stats(array $src, array $points): ?string
         return null;
     }
     $p = $points[$src['id']];
-    $st = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts >= ? ORDER BY ts');
-    $st->execute([$src['id'], time() - 30 * 86400]);
+    $st = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE nummer = ? AND parameter_id = ? AND ts >= ? ORDER BY ts');
+    $st->execute([nummer(), $src['id'], time() - 30 * 86400]);
     $n = $hits = 0;
     $last = null;
     $seen = [];
@@ -1177,10 +1194,10 @@ function defrost_stats(array $src, array $points): ?string
 /** Tællernes samlede værdi lige før $start (fra timetabellen) – null hvis der ikke er målt før. */
 function counter_before(array $ids, array $points, int $start): ?float
 {
-    $st = db()->prepare('SELECT max_value FROM ' . t('Hourly') . ' WHERE parameter_id = ? AND hour_ts < ? ORDER BY hour_ts DESC LIMIT 1');
+    $st = db()->prepare('SELECT max_value FROM ' . t('Hourly') . ' WHERE nummer = ? AND parameter_id = ? AND hour_ts < ? ORDER BY hour_ts DESC LIMIT 1');
     $sum = 0.0;
     foreach ($ids as $id) {
-        $st->execute([$id, intdiv($start, 3600) * 3600]);
+        $st->execute([nummer(), $id, intdiv($start, 3600) * 3600]);
         $v = $st->fetchColumn();
         if ($v === false) {
             return null;
@@ -1197,8 +1214,8 @@ function counter_first(array $ids): ?int
         return null;
     }
     $ph = implode(',', array_fill(0, count($ids), '?'));
-    $st = db()->prepare('SELECT MIN(hour_ts) FROM ' . t('Hourly') . " WHERE parameter_id IN ($ph)");
-    $st->execute($ids);
+    $st = db()->prepare('SELECT MIN(hour_ts) FROM ' . t('Hourly') . " WHERE nummer = ? AND parameter_id IN ($ph)");
+    $st->execute([nummer(), ...$ids]);
     $v = $st->fetchColumn();
     return $v ? (int)$v : null;
 }
@@ -1277,7 +1294,7 @@ function energilog(array $points): array
 /** Parameteren for effekten af det interne tilskud ('internt_tilskud_id' i config, ellers efter navn). */
 function internal_addition_id(array $points): ?int
 {
-    $cfgId = cfg_find('internt_tilskud_id');
+    $cfgId = opt_id('internt_tilskud_id');
     if ($cfgId !== '' && isset($points[(int)$cfgId])) {
         return (int)$cfgId;
     }
@@ -1292,14 +1309,14 @@ function power_kwh_hourly(int $id, array $points, int $from, int $to): array
 {
     $f = ($points[$id]['unit'] ?? '') === 'W' ? 0.001 : 1.0;
     $maxGap = 1800;
-    $prev = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts < ? ORDER BY ts DESC LIMIT 1');
-    $prev->execute([$id, $from]);
+    $prev = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE nummer = ? AND parameter_id = ? AND ts < ? ORDER BY ts DESC LIMIT 1');
+    $prev->execute([nummer(), $id, $from]);
     $rows = [];
     if ($r = $prev->fetch()) {
         $rows[] = [(int)$r['ts'], (float)$r['value']];
     }
-    $st = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts >= ? AND ts < ? ORDER BY ts');
-    $st->execute([$id, $from, $to]);
+    $st = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE nummer = ? AND parameter_id = ? AND ts >= ? AND ts < ? ORDER BY ts');
+    $st->execute([nummer(), $id, $from, $to]);
     foreach ($st as $r) {
         $rows[] = [(int)$r['ts'], (float)$r['value']];
     }
@@ -1339,7 +1356,7 @@ function power_kwh_hourly(int $id, array $points, int $from, int $to): array
 function heating_circuit_ids(array $points): array
 {
     $pick = function (string $cfgKey, string $re, array $units) use ($points): ?int {
-        $c = cfg_find($cfgKey);
+        $c = opt_id($cfgKey);
         if ($c !== '' && isset($points[(int)$c])) {
             return (int)$c;
         }

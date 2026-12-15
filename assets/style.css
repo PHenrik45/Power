@@ -157,3 +157,17 @@ td.center { text-align: center; }
 .tile.bad { background: #fdecec; }
 .tile.bad .value { color: #c0392b; }
 
+
+/* Indstillinger */
+.settings .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 18px; }
+.settings label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.settings input, .settings select {
+  font: inherit; font-size: 14px; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--grid);
+  background: var(--bg); color: var(--text);
+}
+.card button[type=submit] {
+  font: inherit; padding: 8px 16px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--accent); background: var(--accent); color: #fff;
+}
+.adgang form { margin: 0; }
+.adgang select { font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--grid); background: var(--bg); color: var(--text); }

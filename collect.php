@@ -1,118 +1,118 @@
 <?php
 /**
- * Henter data fra myUplink og gemmer i databasen.
- * Kør hvert 5.–10. minut, enten som cron på webhotellet:
+ * Henter data fra myUplink og gemmer i databasen – for hver forbundet varmepumpe (nummer).
+ * Kun som cron på webhotellet (hvert 5.–10. minut):
  *     php /sti/til/public_html/Web/Power/collect.php
- * eller via URL (fx fra en ekstern cron-tjeneste):
- *     https://.../Power/collect.php?key=<cron_key>
- *
  * Hurtig opsamling (hvert minut) af kun de parametre, der skifter hurtigt – fx afrimning:
  *     php /sti/til/public_html/Web/Power/collect.php hurtig
- *     https://.../Power/collect.php?key=<cron_key>&hurtig=1
- * Gemmer kun, når værdien skifter. Parametre: afrimningens kilde + 'hurtig_ids' i config.php.
+ * Hent elpriser med det samme (ellers højst én gang i timen):
+ *     php /sti/til/public_html/Web/Power/collect.php priser
+ *
+ * Kan ikke kaldes via web (giver 404).
  */
 declare(strict_types=1);
+
+// Cron på webhoteller kører ofte php-cgi i stedet for php-cli: begge har ingen REQUEST_METHOD
+if (!(PHP_SAPI === 'cli' || empty($_SERVER['REQUEST_METHOD']))) {
+    http_response_code(404);
+    exit;
+}
 require __DIR__ . '/lib/bootstrap.php';
 require __DIR__ . '/lib/MyUplink.php';
 require __DIR__ . '/lib/Elpris.php';
 
-// Cron på webhoteller kører ofte php-cgi i stedet for php-cli: begge har ingen REQUEST_METHOD
-$cli = PHP_SAPI === 'cli' || empty($_SERVER['REQUEST_METHOD']);
-$via = $cli ? 'cron (' . PHP_SAPI . ')' : 'web';
-$fast = in_array('hurtig', $argv ?? [], true) || !empty($_GET['hurtig']);
-if (!$cli) {
-    header('Content-Type: text/plain; charset=utf-8');
-    $key   = cfg_find('cron_key');
-    $given = trim((string)($_GET['key'] ?? ''));
-    // '+' i en URL bliver til mellemrum – tillad begge
-    if ($key !== '' && !hash_equals($key, $given) && hash_equals($key, str_replace(' ', '+', $given))) {
-        $given = $key;
-    }
-    if ($key === '') {
-        http_response_code(403);
-        run_log(false, $via, "cron_key mangler eller er tom i config.php\n");
-        exit("cron_key mangler eller er tom i config.php\n");
-    }
-    if ($given === '') {
-        http_response_code(403);
-        run_log(false, $via, "Ingen nøgle i URL'en – brug collect.php?key=...\n");
-        exit("Ingen nøgle i URL'en – brug collect.php?key=...\n");
-    }
-    if (!hash_equals($key, $given)) {
-        http_response_code(403);
-        run_log(false, $via, "Forkert nøgle (config.php har " . strlen($key) . " tegn, URL'en " . strlen($given) . " tegn)\n");
-        exit("Forkert nøgle (config.php har " . strlen($key) . " tegn, URL'en " . strlen($given) . " tegn)\n");
-    }
-}
+$args = $argv ?? [];
+$via  = 'cron (' . PHP_SAPI . ')';
+$fast = in_array('hurtig', $args, true);
+$forcePrices = in_array('priser', $args, true);
+@set_time_limit(300);
 
 // Undgå at to kørsler overlapper
-$lock = @fopen(sys_get_temp_dir() . '/vp_collect_' . md5(__DIR__) . '.lock', 'c')
-    ?: @fopen(__DIR__ . '/.collect.lock', 'c');
+$lock = @fopen(sys_get_temp_dir() . '/vp_collect_' . md5(__DIR__) . ($fast ? '_hurtig' : '') . '.lock', 'c')
+    ?: @fopen(__DIR__ . '/.collect' . ($fast ? '_hurtig' : '') . '.lock', 'c');
 if ($lock && !flock($lock, LOCK_EX | LOCK_NB)) {
     exit("Kører allerede\n");
 }
 
 try {
     check_tables();
-    $mu     = cfg('myuplink') ?? [];
-    $clientId     = cfg_find('myuplinkIdentifier') ?: (string)($mu['client_id'] ?? '');
-    $clientSecret = cfg_find('myuplinkSecret') ?: (string)($mu['client_secret'] ?? '');
-    if ($clientId === '' || $clientSecret === '') {
-        throw new RuntimeException("myUplink-nøgler mangler: udfyld 'myuplinkIdentifier' og 'myuplinkSecret' i config.php");
-    }
-    $api = new MyUplink($clientId, $clientSecret, $mu['sprog'] ?? 'da-DK');
-    $now = time();
+    $api = MyUplink::fromConfig();
+} catch (Throwable $e) {
+    error_log('collect.php: ' . $e->getMessage());
+    echo 'FEJL: ' . $e->getMessage() . "\n";
+    exit(1);
+}
 
-    // --- Find system og enhed (caches i Meta) ---
-    $deviceId = (string)($mu['device_id'] ?? '') ?: (string)meta_get('device_id');
+$fejl = 0;
+foreach (MyUplink::connectedNumbers() as $nr) {
+    Nummer::set($nr);
+    try {
+        $msg = collect_one($api, $fast, $forcePrices);
+        if (!$fast) {
+            run_log(true, $via, $msg);
+        }
+        echo "[$nr] $msg\n";
+    } catch (Throwable $e) {
+        $fejl++;
+        if (db()->inTransaction()) {
+            db()->rollBack();
+        }
+        error_log("collect.php [$nr]: " . $e->getMessage());
+        if (!$fast) {
+            run_log(false, $via, 'FEJL: ' . $e->getMessage());
+        }
+        echo "[$nr] FEJL: " . $e->getMessage() . "\n";
+    }
+}
+Nummer::set(null);
+exit($fejl ? 1 : 0);
+
+/** Opsamling for det aktive nummer. Returnerer en kort status. */
+function collect_one(MyUplink $api, bool $fast, bool $forcePrices): string
+{
+    $now = time();
+    $pdo = db();
+    $nr  = nummer();
+
+    // --- System og enhed (gemt ved forbindelse; ellers første enhed på kontoen) ---
+    $deviceId = (string)meta_get('device_id');
+    if ($deviceId === '' && $nr === ejer_nummer()) {
+        $deviceId = (string)((cfg('myuplink') ?? [])['device_id'] ?? '');
+    }
     $systemId = (string)meta_get('system_id');
     if ($deviceId === '' || $systemId === '') {
-        $systems = $api->systems()['systems'] ?? [];
-        foreach ($systems as $s) {
-            foreach ($s['devices'] ?? [] as $d) {
-                if ($deviceId === '' || $deviceId === (string)$d['id']) {
-                    $deviceId = (string)$d['id'];
-                    $systemId = (string)$s['systemId'];
-                    meta_set('device_name', (string)($d['product']['name'] ?? $s['name'] ?? ''));
-                    break 2;
-                }
-            }
-        }
-        if ($deviceId === '') {
-            throw new RuntimeException('Ingen enheder fundet på myUplink-kontoen');
-        }
-        meta_set('device_id', $deviceId);
-        meta_set('system_id', $systemId);
+        [$systemId, $deviceId] = $api->pickDevice($deviceId);
     }
 
     // --- Parametre ---
-    $pdo = db();
     if ($fast) {
-        $fastIds = array_map('intval', array_filter(explode(',', str_replace(' ', '', cfg_find('hurtig_ids')))));
+        $fastIds = array_map('intval', array_filter(explode(',', str_replace(' ', '', opt_id('hurtig_ids')))));
         $src = defrost_source(load_points());
         if ($src && $src['id']) {
             $fastIds[] = (int)$src['id'];
         }
         $fastIds = array_values(array_unique(array_filter($fastIds)));
         if (!$fastIds) {
-            exit("Hurtig: ingen parametre at hente (afrimning ikke fundet, og 'hurtig_ids' er tom)\n");
+            return 'Hurtig: ingen parametre at hente';
         }
         $points = $api->points($deviceId, $fastIds);
     } else {
         $points = $api->points($deviceId);
     }
     $last = [];
-    foreach ($pdo->query('SELECT parameter_id, value FROM ' . t('Points')) as $r) {
+    $st = $pdo->prepare('SELECT parameter_id, value FROM ' . t('Points') . ' WHERE nummer = ?');
+    $st->execute([$nr]);
+    foreach ($st as $r) {
         $last[(int)$r['parameter_id']] = $r['value'];
     }
 
     $upPoint = $pdo->prepare('INSERT INTO ' . t('Points') . '
-        (parameter_id, name, category, unit, writable, value, str_val, enum_values, ts, updated)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (nummer, parameter_id, name, category, unit, writable, value, str_val, enum_values, ts, updated)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE name=VALUES(name), category=VALUES(category), unit=VALUES(unit),
             writable=VALUES(writable), value=VALUES(value), str_val=VALUES(str_val),
             enum_values=VALUES(enum_values), ts=VALUES(ts), updated=VALUES(updated)');
-    $insReading = $pdo->prepare('INSERT IGNORE INTO ' . t('Readings') . ' (parameter_id, ts, value) VALUES (?, ?, ?)');
+    $insReading = $pdo->prepare('INSERT IGNORE INTO ' . t('Readings') . ' (nummer, parameter_id, ts, value) VALUES (?, ?, ?, ?)');
 
     $pdo->beginTransaction();
     $n = 0;
@@ -131,6 +131,7 @@ try {
         }
 
         $upPoint->execute([
+            $nr,
             $id,
             mb_substr(trim((string)($p['parameterName'] ?? (string)$id)), 0, 255),
             mb_substr((string)($p['category'] ?? ''), 0, 255),
@@ -147,7 +148,7 @@ try {
         if ($value !== null) {
             $changed = !array_key_exists($id, $last) || (string)$last[$id] !== (string)$value;
             if ((!$writable && !$fast) || $changed) { // hurtig: kun skift
-                $insReading->execute([$id, $now, $value]);
+                $insReading->execute([$nr, $id, $now, $value]);
             }
         }
         $n++;
@@ -155,24 +156,23 @@ try {
     $pdo->commit();
     if ($fast) {
         meta_set('last_fast', json_encode(['t' => $now, 'n' => $n]));
-        echo "Hurtig: $n parametre hentet\n";
-        exit;
+        return "Hurtig: $n parametre hentet";
     }
     meta_set('last_collect', (string)$now);
 
     // --- Timegennemsnit for de seneste 3 timer ---
     $from = intdiv($now, 3600) * 3600 - 2 * 3600;
-    $pdo->prepare('INSERT INTO ' . t('Hourly') . ' (parameter_id, hour_ts, avg_value, min_value, max_value, n)
-        SELECT parameter_id, ts - MOD(ts, 3600) AS h, AVG(value), MIN(value), MAX(value), COUNT(*)
-        FROM ' . t('Readings') . ' WHERE ts >= ?
-        GROUP BY parameter_id, h
+    $pdo->prepare('INSERT INTO ' . t('Hourly') . ' (nummer, parameter_id, hour_ts, avg_value, min_value, max_value, n)
+        SELECT nummer, parameter_id, ts - MOD(ts, 3600) AS h, AVG(value), MIN(value), MAX(value), COUNT(*)
+        FROM ' . t('Readings') . ' WHERE nummer = ? AND ts >= ?
+        GROUP BY nummer, parameter_id, h
         ON DUPLICATE KEY UPDATE avg_value=VALUES(avg_value), min_value=VALUES(min_value),
-            max_value=VALUES(max_value), n=VALUES(n)')->execute([$from]);
+            max_value=VALUES(max_value), n=VALUES(n)')->execute([$nr, $from]);
 
     // --- Oprydning af rå data (højst én gang i døgnet) ---
     if ((int)meta_get('last_cleanup') < $now - 86400) {
         $days = max(2, (int)(cfg('raa_dage') ?? 35));
-        $pdo->prepare('DELETE FROM ' . t('Readings') . ' WHERE ts < ?')->execute([$now - $days * 86400]);
+        $pdo->prepare('DELETE FROM ' . t('Readings') . ' WHERE nummer = ? AND ts < ?')->execute([$nr, $now - $days * 86400]);
         meta_set('last_cleanup', (string)$now);
     }
 
@@ -186,11 +186,13 @@ try {
         }
     }
 
-    // --- Elpriser (højst én gang i timen, eller hvis ?priser=1) ---
+    // --- Elpriser (højst én gang i timen, eller med argumentet 'priser') ---
     $priceMsg = '';
-    if ((int)meta_get('last_prices') < $now - 3600 || !empty($_GET['priser'])) {
+    if ((int)meta_get('last_prices') < $now - 3600 || $forcePrices) {
         try {
-            $first = (int)$pdo->query('SELECT MIN(hour_ts) FROM ' . t('Hourly'))->fetchColumn();
+            $fst = $pdo->prepare('SELECT MIN(hour_ts) FROM ' . t('Hourly') . ' WHERE nummer = ?');
+            $fst->execute([$nr]);
+            $first = (int)$fst->fetchColumn();
             $done  = (int)meta_get('prices_until');
             // Første gang: fra første måling; derefter de seneste 2 døgn (tariffer kan rettes) + i morgen
             $from  = $done ? $done - 2 * 86400 : ($first ?: $now - 7 * 86400);
@@ -205,45 +207,46 @@ try {
         }
     }
 
-    $msg = "OK: $n parametre gemt. $alarmMsg$priceMsg";
-    run_log(true, $via, $msg);
-    echo $msg . "\n";
-} catch (Throwable $e) {
-    if (isset($pdo) && $pdo->inTransaction()) {
-        $pdo->rollBack();
-    }
-    http_response_code(500);
-    error_log('collect.php: ' . $e->getMessage());
-    run_log(false, $via, 'FEJL: ' . $e->getMessage());
-    echo 'FEJL: ' . $e->getMessage() . "\n";
-    exit(1);
+    return "OK: $n parametre gemt. $alarmMsg$priceMsg";
 }
 
-/** Gemmer resultatet af seneste kørsel, så det kan ses på siden. */
+/** Gemmer resultatet af seneste kørsel for det aktive nummer, så det kan ses på siden. */
 function run_log(bool $ok, string $via, string $msg): void
 {
     try {
-        check_tables();
         meta_set('last_run', json_encode(['t' => time(), 'ok' => $ok, 'via' => $via, 'msg' => mb_substr($msg, 0, 500)], JSON_UNESCAPED_UNICODE));
     } catch (Throwable $e) {
         error_log('collect.php run_log: ' . $e->getMessage());
     }
 }
 
+/** Mailadresse til alarmer for det aktive nummer: personlig indstilling, for ejeren også config.php. */
+function alarm_mail_to(): string
+{
+    $to = trim((string)(indstillinger()['mail_til'] ?? ''));
+    if ($to === '' && nummer() === ejer_nummer()) {
+        $mail = cfg('mail') ?? [];
+        $to = !empty($mail['aktiv']) ? trim((string)($mail['til'] ?? '')) : '';
+    }
+    return filter_var($to, FILTER_VALIDATE_EMAIL) ? $to : '';
+}
+
 function sync_alarms(array $notifications, int $now): string
 {
     $pdo = db();
+    $nr = nummer();
     $seen = [];
     $ins = $pdo->prepare('INSERT INTO ' . t('Alarms') . '
-        (alarm_key, alarm_number, severity, header, description, created, last_seen, active)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+        (nummer, alarm_key, alarm_number, severity, header, description, created, last_seen, active)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
         ON DUPLICATE KEY UPDATE last_seen=VALUES(last_seen), active=1,
             header=VALUES(header), description=VALUES(description)');
     foreach ($notifications as $a) {
         $created = !empty($a['createdDatetime']) ? (strtotime($a['createdDatetime']) ?: $now) : $now;
         $key = ($a['alarmNumber'] ?? '') . '@' . ($a['createdDatetime'] ?? ($a['id'] ?? $created));
-        $seen[] = $key;
+        $seen[] = mb_substr($key, 0, 191);
         $ins->execute([
+            $nr,
             mb_substr($key, 0, 191),
             isset($a['alarmNumber']) ? (int)$a['alarmNumber'] : null,
             isset($a['severity']) ? (int)$a['severity'] : null,
@@ -256,15 +259,19 @@ function sync_alarms(array $notifications, int $now): string
     // Alarmer der ikke længere er aktive
     if ($seen) {
         $ph = implode(',', array_fill(0, count($seen), '?'));
-        $pdo->prepare('UPDATE ' . t('Alarms') . " SET active = 0 WHERE active = 1 AND alarm_key NOT IN ($ph)")->execute($seen);
+        $pdo->prepare('UPDATE ' . t('Alarms') . " SET active = 0 WHERE nummer = ? AND active = 1 AND alarm_key NOT IN ($ph)")
+            ->execute([$nr, ...$seen]);
     } else {
-        $pdo->exec('UPDATE ' . t('Alarms') . ' SET active = 0 WHERE active = 1');
+        $pdo->prepare('UPDATE ' . t('Alarms') . ' SET active = 0 WHERE nummer = ? AND active = 1')->execute([$nr]);
     }
 
     // Mail om nye alarmer
-    $mail = cfg('mail') ?? [];
-    $new = $pdo->query('SELECT * FROM ' . t('Alarms') . ' WHERE active = 1 AND mailed = 0')->fetchAll();
-    if ($new && !empty($mail['aktiv']) && !empty($mail['til'])) {
+    $to = alarm_mail_to();
+    $st = $pdo->prepare('SELECT * FROM ' . t('Alarms') . ' WHERE nummer = ? AND active = 1 AND mailed = 0');
+    $st->execute([$nr]);
+    $new = $st->fetchAll();
+    if ($new && $to !== '') {
+        $mail = cfg('mail') ?? [];
         $body = "Nye alarmer fra varmepumpen:\n\n";
         foreach ($new as $a) {
             $body .= '- ' . date('d-m-Y H:i', (int)$a['created']) . ': '
@@ -273,8 +280,8 @@ function sync_alarms(array $notifications, int $now): string
         }
         $headers = 'From: ' . ($mail['fra'] ?? '') . "\r\n" . "Content-Type: text/plain; charset=UTF-8\r\n";
         $subject = '=?UTF-8?B?' . base64_encode((string)($mail['emne'] ?? 'Varmepumpe: alarm')) . '?=';
-        if (@mail($mail['til'], $subject, $body, $headers)) {
-            $pdo->exec('UPDATE ' . t('Alarms') . ' SET mailed = 1 WHERE active = 1 AND mailed = 0');
+        if (@mail($to, $subject, $body, $headers)) {
+            $pdo->prepare('UPDATE ' . t('Alarms') . ' SET mailed = 1 WHERE nummer = ? AND active = 1 AND mailed = 0')->execute([$nr]);
         }
     }
     return count($notifications) . ' aktive alarmer.';
