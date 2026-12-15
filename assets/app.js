@@ -1,6 +1,22 @@
 (function () {
   'use strict';
 
+  // Alle kald til api.php: er enheden ikke tilmeldt, svarer adgangssystemet med en redirect
+  // eller en HTML-side i stedet for JSON – så sendes brugeren til tilmeldingen.
+  var nativeFetch = window.fetch.bind(window);
+  function fetch(url, opts) {
+    opts = opts || {};
+    opts.credentials = 'same-origin';
+    return nativeFetch(url, opts).then(function (r) {
+      var ct = r.headers.get('content-type') || '';
+      if (r.redirected || ct.indexOf('application/json') === -1) {
+        location.href = '/Web/admin/tilmeld.php';
+        return new Promise(function () {}); // stop videre behandling
+      }
+      return r;
+    });
+  }
+
   // --- Filter på "Alle parametre" ---
   var filter = document.getElementById('filter');
   if (filter) {

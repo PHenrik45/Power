@@ -5,10 +5,16 @@
  *   api.php?ids=...&range=30d&mode=daily   (døgnforbrug for tællere, fx kWh)
  */
 declare(strict_types=1);
-require __DIR__ . '/lib/bootstrap.php';
-require_login();
+require __DIR__ . '/lib/bootstrap.php'; // kræver adgang (adgang_kraev) og sætter nummeret
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
+
+// Admin uden valgt nummer: ingen data uden filter
+if (Nummer::get() === null) {
+    http_response_code(409);
+    echo json_encode(['error' => 'Vælg et nummer']);
+    exit;
+}
 
 // Gem valg af nøgletal (fra siden "Alle parametre")
 if (($_GET['mode'] ?? '') === 'settings') {
@@ -19,8 +25,7 @@ if (($_GET['mode'] ?? '') === 'settings') {
         exit;
     }
     // Kun fra sidens egen side (beskytter mod at andre sites gemmer på dine vegne)
-    $origin = $_SERVER['HTTP_ORIGIN'] ?? $_SERVER['HTTP_REFERER'] ?? '';
-    if ($origin !== '' && parse_url($origin, PHP_URL_HOST) !== parse_url('http://' . ($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST)) {
+    if (!same_origin()) {
         http_response_code(403);
         echo json_encode(['error' => 'Forkert oprindelse']);
         exit;
@@ -131,8 +136,8 @@ try {
     $ph   = implode(',', array_fill(0, count($ids), '?'));
 
     $meta = [];
-    $st = $pdo->prepare('SELECT parameter_id, name, unit, writable, value, enum_values FROM ' . t('Points') . " WHERE parameter_id IN ($ph)");
-    $st->execute($ids);
+    $st = $pdo->prepare('SELECT parameter_id, name, unit, writable, value, enum_values FROM ' . t('Points') . " WHERE nummer = ? AND parameter_id IN ($ph)");
+    $st->execute([nummer(), ...$ids]);
     foreach ($st as $r) {
         $meta[(int)$r['parameter_id']] = $r;
     }
@@ -141,8 +146,8 @@ try {
     if ($mode === 'daily') {
         // Forbrug pr. døgn = største minus mindste tællerværdi i døgnet (lokal tid)
         $st = $pdo->prepare('SELECT parameter_id, hour_ts, min_value, max_value FROM ' . t('Hourly') . "
-            WHERE parameter_id IN ($ph) AND hour_ts >= ? ORDER BY hour_ts");
-        $st->execute([...$ids, $from]);
+            WHERE nummer = ? AND parameter_id IN ($ph) AND hour_ts >= ? ORDER BY hour_ts");
+        $st->execute([nummer(), ...$ids, $from]);
         $days = [];
         foreach ($st as $r) {
             $d = date('Y-m-d', (int)$r['hour_ts']);
@@ -157,15 +162,15 @@ try {
         }
     } elseif ($range === '24h' || $range === '7d') {
         $st = $pdo->prepare('SELECT parameter_id, ts, value FROM ' . t('Readings') . "
-            WHERE parameter_id IN ($ph) AND ts >= ? ORDER BY ts");
-        $st->execute([...$ids, $from]);
+            WHERE nummer = ? AND parameter_id IN ($ph) AND ts >= ? ORDER BY ts");
+        $st->execute([nummer(), ...$ids, $from]);
         foreach ($st as $r) {
             $data[(int)$r['parameter_id']][] = [(int)$r['ts'] * 1000, (float)$r['value']];
         }
     } else {
         $st = $pdo->prepare('SELECT parameter_id, hour_ts, avg_value FROM ' . t('Hourly') . "
-            WHERE parameter_id IN ($ph) AND hour_ts >= ? ORDER BY hour_ts");
-        $st->execute([...$ids, $from]);
+            WHERE nummer = ? AND parameter_id IN ($ph) AND hour_ts >= ? ORDER BY hour_ts");
+        $st->execute([nummer(), ...$ids, $from]);
         foreach ($st as $r) {
             $data[(int)$r['parameter_id']][] = [(int)$r['hour_ts'] * 1000, round((float)$r['avg_value'], 2)];
         }
@@ -184,10 +189,10 @@ try {
         return $out;
     };
     $steps = function (int $id) use ($pdo, $from, $meta): array {
-        $first = $pdo->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts < ? ORDER BY ts DESC LIMIT 1');
-        $first->execute([$id, $from]);
-        $st = $pdo->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE parameter_id = ? AND ts >= ? ORDER BY ts');
-        $st->execute([$id, $from]);
+        $first = $pdo->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE nummer = ? AND parameter_id = ? AND ts < ? ORDER BY ts DESC LIMIT 1');
+        $first->execute([nummer(), $id, $from]);
+        $st = $pdo->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE nummer = ? AND parameter_id = ? AND ts >= ? ORDER BY ts');
+        $st->execute([nummer(), $id, $from]);
         $out = [];
         $prev = null;
         if ($r = $first->fetch()) {

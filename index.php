@@ -1,30 +1,119 @@
 <?php
 declare(strict_types=1);
-require __DIR__ . '/lib/bootstrap.php';
+require __DIR__ . '/lib/bootstrap.php'; // kræver adgang (adgang_kraev) og vælger nummer
 require __DIR__ . '/lib/Elpris.php';
-require_login();
+require __DIR__ . '/lib/MyUplink.php';
 
-$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'energilog', 'varmekreds'], true) ? $_GET['side'] : 'oversigt';
+$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'energilog', 'varmekreds', 'indstillinger'], true) ? $_GET['side'] : 'oversigt';
 $error = null;
 $points = $members = $alarms = $history = [];
 $lastCollect = null;
 $lastRun = null;
-$deviceName = 'Vølund S735-7';
+$deviceName = 'Varmepumpe';
+$forbundet = false;
+$besked = $_SESSION['vp_besked'] ?? null;
+unset($_SESSION['vp_besked']);
 
-try {
-    check_tables();
-    $points  = load_points();
-    $members = section_members($points);
-    $alarms  = db()->query('SELECT * FROM ' . t('Alarms') . ' WHERE active = 1 ORDER BY created DESC')->fetchAll();
-    $history = db()->query('SELECT * FROM ' . t('Alarms') . ' WHERE active = 0 ORDER BY created DESC LIMIT 10')->fetchAll();
-    $lastCollect = meta_get('last_collect');
-    $lastRun     = json_decode((string)meta_get('last_run'), true) ?: null;
-    $deviceName  = meta_get('device_name') ?: $deviceName;
-} catch (Throwable $e) {
-    error_log('index.php: ' . $e->getMessage());
-    $error = str_starts_with($e->getMessage(), 'Tabel findes ikke')
-        ? $e->getMessage()
-        : 'Kunne ikke læse databasen. Tjek config.php.';
+/** Felter på siden Indstillinger: nøgle => [etiket, type, hjælp] */
+const INDSTILLING_FELTER = [
+    'Elpris' => [
+        'omraade'    => ['Prisområde', 'omraade', 'DK1 = Jylland/Fyn, DK2 = Sjælland/øerne'],
+        'netselskab' => ['Netselskab', 'netselskab', ''],
+        'tillaeg'    => ['Elleverandørens tillæg (kr/kWh ekskl. moms)', 'tal', 'Se elregningen'],
+        'moms'       => ['Moms (0,25 = 25 %)', 'tal', ''],
+    ],
+    'Alarmer' => [
+        'mail_til' => ['Send alarmer til e-mail', 'mail', 'Tom = ingen mails'],
+    ],
+    'Parametre (tom = find automatisk)' => [
+        'forbrug_id'         => ['Elforbrug, kWh-tæller(e)', 'ids', 'Flere lægges sammen: 1234, 5678'],
+        'produktion_id'      => ['Afgivet varme, kWh-tæller(e)', 'ids', ''],
+        'effekt_id'          => ['Effektforbrug nu (kW)', 'id', ''],
+        'ude_id'             => ['Udetemperatur BT1', 'id', ''],
+        'fremloeb_id'        => ['Fremløb BT2', 'id', ''],
+        'kompressor_id'      => ['Kompressorfrekvens', 'id', ''],
+        'tilskud_kwh_id'     => ['Eltilskud, kWh-tæller', 'id', ''],
+        'tilskud_id'         => ['Eltilskud, effekt', 'id', ''],
+        'internt_tilskud_id' => ['Internt tilskud, effekt (kW)', 'id', ''],
+        'afrimning_id'       => ['Afrimning, parameter', 'id', ''],
+        'afrimning_vaerdi'   => ['Afrimning, tekst', 'tekst', 'Fx Afrimer'],
+        'gp1_id'             => ['Varmekreds: GP1 hastighed', 'id', ''],
+        'bt12_id'            => ['Varmekreds: BT12', 'id', ''],
+        'bt3_id'             => ['Varmekreds: BT3', 'id', ''],
+        'hurtig_ids'         => ['Hurtig opsamling', 'ids', 'Ekstra parametre der hentes hvert minut'],
+    ],
+];
+
+if (Nummer::get() === null) {
+    $error = 'Vælg et nummer i vælgeren foroven for at se data.';
+} else {
+    // Gem indstillinger (POST → redirect, så en genindlæsning ikke sender formularen igen)
+    if ($side === 'indstillinger' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+        if (!same_origin()) {
+            http_response_code(403);
+            exit('Forkert oprindelse');
+        }
+        $ny = [];
+        $fejl = [];
+        foreach (INDSTILLING_FELTER as $felter) {
+            foreach ($felter as $k => [$label, $type]) {
+                $v = trim((string)($_POST[$k] ?? ''));
+                if ($v === '') {
+                    continue;
+                }
+                $ok = match ($type) {
+                    'omraade'    => in_array($v, ['DK1', 'DK2'], true),
+                    'netselskab' => isset(Elpris::NETSELSKABER[$v]),
+                    'tal'        => is_numeric(str_replace(',', '.', $v)) && ($v = (string)(float)str_replace(',', '.', $v)) !== '',
+                    'mail'       => (bool)filter_var($v, FILTER_VALIDATE_EMAIL),
+                    'id'         => ctype_digit($v),
+                    'ids'        => (bool)preg_match('/^\d+([,\s]+\d+)*$/', $v) && ($v = implode(',', preg_split('/[,\s]+/', $v))) !== '',
+                    default      => ($v = mb_substr($v, 0, 100)) !== '',
+                };
+                if ($ok) {
+                    $ny[$k] = $v;
+                } else {
+                    $fejl[] = $label;
+                }
+            }
+        }
+        try {
+            if ($fejl) {
+                $_SESSION['vp_besked'] = ['ok' => false, 'tekst' => 'Ugyldig værdi – ikke gemt: ' . implode(', ', $fejl)];
+            } else {
+                indstillinger($ny);
+                $_SESSION['vp_besked'] = ['ok' => true, 'tekst' => 'Indstillingerne er gemt. Elpriser genberegnes ved næste opsamling.'];
+                meta_set('last_prices', '0');
+                meta_delete('prices_until');
+            }
+        } catch (Throwable $e) {
+            error_log('index.php indstillinger: ' . $e->getMessage());
+            $_SESSION['vp_besked'] = ['ok' => false, 'tekst' => 'Kunne ikke gemme indstillingerne.'];
+        }
+        header('Location: ?side=indstillinger');
+        exit;
+    }
+
+    try {
+        check_tables();
+        $points  = load_points();
+        $members = section_members($points);
+        $st = db()->prepare('SELECT * FROM ' . t('Alarms') . ' WHERE nummer = ? AND active = 1 ORDER BY created DESC');
+        $st->execute([nummer()]);
+        $alarms  = $st->fetchAll();
+        $st = db()->prepare('SELECT * FROM ' . t('Alarms') . ' WHERE nummer = ? AND active = 0 ORDER BY created DESC LIMIT 10');
+        $st->execute([nummer()]);
+        $history = $st->fetchAll();
+        $lastCollect = meta_get('last_collect');
+        $lastRun     = json_decode((string)meta_get('last_run'), true) ?: null;
+        $deviceName  = meta_get('device_name') ?: $deviceName;
+        $forbundet   = MyUplink::isConnected() || nummer() === ejer_nummer();
+    } catch (Throwable $e) {
+        error_log('index.php: ' . $e->getMessage());
+        $error = str_starts_with($e->getMessage(), 'Tabel findes ikke')
+            ? $e->getMessage()
+            : 'Kunne ikke læse databasen. Tjek config.php.';
+    }
 }
 
 /** Graf-konfiguration pr. sektion: linjer (målinger) og evt. døgnforbrug (kWh-tællere). */
@@ -68,7 +157,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
         Opdateret <?= h(date('d-m-Y H:i', (int)$lastCollect)) ?>
         <?php if ($stale): ?><span class="warn">· data er mere end 30 min gamle</span><?php endif; ?>
       <?php else: ?>
-        Ingen data endnu – kør collect.php
+        Ingen data endnu<?= $forbundet ? ' – data hentes inden for 10 minutter' : '' ?>
       <?php endif; ?>
     </p>
     <?php if ($lastRun): ?>
@@ -78,18 +167,74 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     </p>
     <?php endif; ?>
   </div>
+  <div class="adgang"><?= adgang_vaelger() ?></div>
   <nav>
     <a href="./" class="<?= $side === 'oversigt' ? 'on' : '' ?>">Oversigt</a>
     <a href="?side=energilog" class="<?= $side === 'energilog' ? 'on' : '' ?>">Energilog</a>
     <a href="?side=varmekreds" class="<?= $side === 'varmekreds' ? 'on' : '' ?>">Varmekreds</a>
     <a href="?side=elpris" class="<?= $side === 'elpris' ? 'on' : '' ?>">Elpris</a>
     <a href="?side=alle" class="<?= $side === 'alle' ? 'on' : '' ?>">Alle parametre</a>
+    <a href="?side=indstillinger" class="<?= $side === 'indstillinger' ? 'on' : '' ?>">Indstillinger</a>
   </nav>
 </header>
 
 <main>
+<?php if ($besked): ?>
+  <div class="card <?= $besked['ok'] ? 'ok' : 'alarm' ?>"><?= h($besked['tekst']) ?></div>
+<?php endif; ?>
+<?php if (!$error && !$forbundet && $side !== 'indstillinger'): ?>
+  <div class="card alarm">Din varmepumpe er ikke forbundet endnu. <a href="?side=indstillinger">Forbind den med myUplink under Indstillinger</a>.</div>
+<?php endif; ?>
 <?php if ($error): ?>
   <div class="card alarm"><?= h($error) ?></div>
+<?php elseif ($side === 'indstillinger'):
+    $ind = indstillinger();
+    $fejlMu = (string)meta_get('mu_fejl');
+    $egen = MyUplink::isConnected();
+?>
+  <section class="card">
+    <h2>Forbindelse til myUplink</h2>
+    <?php if ($fejlMu !== ''): ?><p class="warn"><?= h($fejlMu) ?></p><?php endif; ?>
+    <?php if ($egen): ?>
+      <p>Forbundet til din myUplink-konto<?= meta_get('device_name') ? ': <strong>' . h(meta_get('device_name')) . '</strong>' : '' ?>.
+        Siden har kun læseadgang. Du kan altid trække adgangen tilbage her eller på myuplink.com.</p>
+      <form method="post" action="myuplink.php" onsubmit="return confirm('Fjern forbindelsen til myUplink? Gemte data bevares.')">
+        <input type="hidden" name="handling" value="afbryd">
+        <button type="submit">Fjern forbindelsen</button>
+      </form>
+    <?php else: ?>
+      <p><?= nummer() === ejer_nummer() ? 'Data hentes med sidens egen myUplink-nøgle. Du kan i stedet forbinde din egen konto.' : 'Forbind din varmepumpe, så siden kan hente data. Du logger ind hos myUplink og giver siden læseadgang – siden ser aldrig dit kodeord.' ?></p>
+      <form method="post" action="myuplink.php">
+        <input type="hidden" name="handling" value="forbind">
+        <button type="submit">Forbind med myUplink</button>
+      </form>
+    <?php endif; ?>
+  </section>
+
+  <form method="post" action="?side=indstillinger" class="card settings">
+    <h2>Indstillinger</h2>
+    <p class="hint">Gælder kun for dette nummer. Tomme felter bruger standardværdien.<?= nummer() === ejer_nummer() ? ' (For dit nummer gælder config.php som standard.)' : '' ?>
+      Parameter-id'er findes under "Alle parametre".</p>
+    <?php foreach (INDSTILLING_FELTER as $gruppe => $felter): ?>
+      <h3><?= h($gruppe) ?></h3>
+      <div class="fields">
+      <?php foreach ($felter as $k => [$label, $type, $hj]): $v = (string)($ind[$k] ?? ''); ?>
+        <label><span><?= h($label) ?></span>
+        <?php if ($type === 'omraade' || $type === 'netselskab'):
+            $valg = $type === 'omraade' ? ['DK1' => 'DK1 (Vest)', 'DK2' => 'DK2 (Øst)'] : array_map(fn($n) => $n['navn'], Elpris::NETSELSKABER); ?>
+          <select name="<?= h($k) ?>">
+            <option value="">Standard</option>
+            <?php foreach ($valg as $vk => $vn): ?><option value="<?= h($vk) ?>"<?= $v === (string)$vk ? ' selected' : '' ?>><?= h($vn) ?></option><?php endforeach; ?>
+          </select>
+        <?php else: ?>
+          <input name="<?= h($k) ?>" value="<?= h($v) ?>" <?= $type === 'mail' ? 'type="email"' : 'type="text"' ?> <?= in_array($type, ['id', 'tal'], true) ? 'inputmode="decimal"' : '' ?> placeholder="<?= h($hj) ?>">
+        <?php endif; ?>
+        </label>
+      <?php endforeach; ?>
+      </div>
+    <?php endforeach; ?>
+    <p><button type="submit">Gem</button></p>
+  </form>
 <?php elseif ($side === 'varmekreds'):
     $vk = heating_circuit_ids($points);
     $val = fn(?int $id) => $id !== null ? point_display($points[$id]) : '–';
@@ -126,7 +271,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     </div>
     <div class="chart"><canvas id="vk-temp"></canvas></div>
     <p class="hint">GP1: <?= h($nm($vk['gp1'])) ?> · BT12: <?= h($nm($vk['bt12'])) ?> · BT3: <?= h($nm($vk['bt3'])) ?>.
-      Vælg selv med <code>'gp1_id'</code>, <code>'bt12_id'</code> og <code>'bt3_id'</code> i config.php.</p>
+      Vælg selv under <a href="?side=indstillinger">Indstillinger</a>.</p>
   </section>
 
 <?php elseif ($side === 'energilog'):
@@ -170,8 +315,8 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     $now = (int)(intdiv(time(), 3600) * 3600);
     $priser = [];
     try {
-        $st = db()->prepare('SELECT * FROM ' . t('Prices') . ' WHERE hour_ts >= ? AND hour_ts < ? ORDER BY hour_ts');
-        $st->execute([strtotime('today'), strtotime('today +2 day')]);
+        $st = db()->prepare('SELECT * FROM ' . t('Prices') . ' WHERE nummer = ? AND hour_ts >= ? AND hour_ts < ? ORDER BY hour_ts');
+        $st->execute([nummer(), strtotime('today'), strtotime('today +2 day')]);
         foreach ($st as $r) { $priser[(int)$r['hour_ts']] = $r; }
     } catch (Throwable $e) { error_log('elpris: ' . $e->getMessage()); }
     $nu = $priser[$now] ?? null;
@@ -244,7 +389,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
         <?php if ($cids): ?>
           <strong><?= h(implode(' + ', array_map(fn($id) => $points[$id]['name'] . " ($id)", $cids))) ?></strong>
         <?php else: ?>
-          <strong class="warn">ikke fundet</strong> – angiv <code>'forbrug_id'</code> under <code>'elpris'</code> i config.php
+          <strong class="warn">ikke fundet</strong> – angiv id under <a href="?side=indstillinger">Indstillinger</a>
         <?php endif; ?>
       </li>
     </ul>
@@ -300,7 +445,6 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
       <h2>Alle parametre (<?= count($points) ?>)</h2>
 
     </div>
-    <p class="hint">Brug id'erne i <code>'visning'</code> i config.php for selv at vælge, hvad der vises på oversigten.</p>
     <div class="tablewrap">
     <table id="params">
       <thead><tr><th>I nøgletal</th><th>Id</th><th>Navn</th><th>Kategori</th><th>Værdi</th><th>Sektion</th></tr></thead>
@@ -455,7 +599,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     </div>
     <div class="chart"><canvas id="energy-chart"></canvas></div>
     <?php if (!$useIds || !$prodIds): ?>
-      <p class="hint warn">Fandt ikke <?= !$useIds ? 'forbrugs' : 'produktions' ?>-tælleren automatisk – angiv id under <code>'energi'</code> i config.php (se kWh-listen under Elpris → Opsætning).</p>
+      <p class="hint warn">Fandt ikke <?= !$useIds ? 'forbrugs' : 'produktions' ?>-tælleren automatisk – angiv id under <a href="?side=indstillinger">Indstillinger</a> (se kWh-listen under Elpris → Opsætning).</p>
     <?php endif; ?>
     <?php endif; ?>
     <?php if ($sec === 'drift' && ($defrost = defrost_source($points))): ?>
@@ -496,7 +640,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
 <?php endif; ?>
 </main>
 
-<?php if (!$error && $side !== 'alle'): ?>
+<?php if (!$error && !in_array($side, ['alle', 'indstillinger'], true)): ?>
 <script src="assets/vendor/chart.umd.min.js"></script>
 <script src="assets/vendor/chartjs-adapter-date-fns.bundle.min.js"></script>
 <?php endif; ?>

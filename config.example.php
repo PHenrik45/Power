@@ -1,5 +1,7 @@
 <?php
-// config.php – læses af index.php, api.php og collect.php
+// config.php – læses af index.php, api.php, myuplink.php og collect.php
+// Personlige værdier (elpris, parametre, alarm-mail) sætter hver bruger på siden Indstillinger;
+// værdierne her er standard for ejer_nummer (prisområde, netselskab og moms også for alle andre).
 // Kopiér denne fil til config.php på webhotellet og udfyld værdierne.
 return [
     'db' => [
@@ -18,7 +20,7 @@ return [
     ],
 
     // Synonym (bruges i koden) => faktisk tabelnavn i databasen.
-    // Tabellerne oprettes automatisk første gang collect.php kører.
+    // Tabellerne oprettes manuelt (se schema.sql) – siden opretter dem aldrig selv.
     'tables' => [
         'Points'   => 'vp_points',    // seneste værdi for hvert parameter
         'Readings' => 'vp_readings',  // rå målinger (ryddes efter 'raa_dage')
@@ -38,15 +40,23 @@ return [
     ],
 
     // myUplink: opret en gratis app på https://dev.myuplink.com
-    // (Callback URL kan være hvad som helst, fx https://localhost)
-    'Tokens' => [
+    // Callback URL i appen skal være: https://maybe.dk/Web/Power/myuplink.php
+    'Token' => [
         'myuplinkIdentifier' => '',   // Client Identifier
         'myuplinkSecret'     => '',   // Client Secret
+        // Valgfri: egen nøgle til kryptering af brugernes myUplink-forbindelse i databasen.
+        // Skiftes den (eller myuplinkSecret, hvis denne er tom), skal alle forbinde igen.
+        'krypteringsnoegle'  => '',
     ],
+
+    // Dit nummer i adgangssystemet. Det nummer bruger appens egen myUplink-konto
+    // (client credentials), hvis det ikke er forbundet på siden Indstillinger,
+    // og indstillingerne i config.php gælder som standard for det.
+    'ejer_nummer' => 1,
 
     // Valgfrie myUplink-indstillinger
     'myuplink' => [
-        'device_id'     => '',   // tom = find automatisk (første enhed på kontoen)
+        'device_id'     => '',   // kun ejer_nummer: tom = find automatisk (første enhed på kontoen)
         'sprog'         => 'da-DK', // sprog på parameternavne fra myUplink
     ],
 
@@ -71,19 +81,10 @@ return [
         'afrimning_vaerdi' => null, // ved driftstilstand: teksten der betyder afrimning, fx 'Afrimning'
     ],
 
-    // Nøgle til at kalde collect.php via URL: collect.php?key=...
-    'cron_key' => 'skift-mig-til-en-lang-tilfaeldig-streng',
-
     // Hvor mange dage rå målinger gemmes (timegennemsnit gemmes altid)
     'raa_dage' => 35,
 
-    // Valgfri adgangsbeskyttelse af siden (tom bruger = ingen beskyttelse)
-    'adgang' => [
-        'bruger' => '',
-        'kode'   => '',
-    ],
-
-    // Valgfrit: bestem selv hvilke parametre der vises i hver sektion.
+    // Valgfrit (kun ejer_nummer): bestem selv hvilke parametre der vises i hver sektion.
     // Find parameter-id'erne under "Alle parametre" på siden.
     // Udelades en sektion, vælges parametre automatisk ud fra navn/enhed.
     'visning' => [
