@@ -1191,20 +1191,61 @@ function defrost_stats(array $src, array $points): ?string
  * Energilog (som i appen): forbrug og produktion i dag, uge, måned, år og i alt
  * ------------------------------------------------------------------------- */
 
-/** Tællernes samlede værdi lige før $start (fra timetabellen) – null hvis der ikke er målt før. */
+/**
+ * Tællernes samlede værdi præcis ved $start – null hvis der ikke er målt før.
+ * Interpoleres mellem den sidste måling før og den første efter (rå målinger), så der ikke mistes
+ * forbrug mellem to opsamlinger. Er de rå målinger ryddet, bruges timetabellen (slut på timen før /
+ * start på timen efter).
+ */
 function counter_before(array $ids, array $points, int $start): ?float
 {
-    $st = db()->prepare('SELECT max_value FROM ' . t('Hourly') . ' WHERE nummer = ? AND parameter_id = ? AND hour_ts < ? ORDER BY hour_ts DESC LIMIT 1');
     $sum = 0.0;
     foreach ($ids as $id) {
-        $st->execute([nummer(), $id, intdiv($start, 3600) * 3600]);
-        $v = $st->fetchColumn();
-        if ($v === false) {
+        $v = counter_at($id, $start);
+        if ($v === null) {
             return null;
         }
-        $sum += (float)$v * ($points[$id]['unit'] === 'MWh' ? 1000 : 1);
+        $sum += $v * ($points[$id]['unit'] === 'MWh' ? 1000 : 1);
     }
     return $sum;
+}
+
+/** Én tællers værdi ved tidspunktet $t (se counter_before). */
+function counter_at(int $id, int $t): ?float
+{
+    static $q = null;
+    $q ??= [
+        'rb' => db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE nummer = ? AND parameter_id = ? AND ts < ? ORDER BY ts DESC LIMIT 1'),
+        'ra' => db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE nummer = ? AND parameter_id = ? AND ts >= ? ORDER BY ts LIMIT 1'),
+        'hb' => db()->prepare('SELECT hour_ts, max_value FROM ' . t('Hourly') . ' WHERE nummer = ? AND parameter_id = ? AND hour_ts < ? ORDER BY hour_ts DESC LIMIT 1'),
+        'ha' => db()->prepare('SELECT hour_ts, min_value FROM ' . t('Hourly') . ' WHERE nummer = ? AND parameter_id = ? AND hour_ts >= ? ORDER BY hour_ts LIMIT 1'),
+    ];
+    $q['rb']->execute([nummer(), $id, $t]);
+    $b = $q['rb']->fetch(PDO::FETCH_NUM);
+    if ($b) {
+        $q['ra']->execute([nummer(), $id, $t]);
+        $a = $q['ra']->fetch(PDO::FETCH_NUM);
+        [$t0, $v0] = [(int)$b[0], (float)$b[1]];
+        if ($a && (int)$a[0] > $t0 && (int)$a[0] - $t0 <= 3 * 3600 && (float)$a[1] >= $v0) {
+            return $v0 + ((float)$a[1] - $v0) * ($t - $t0) / ((int)$a[0] - $t0);
+        }
+        if ($t - $t0 <= 3 * 3600 || !$a) {
+            return $v0;
+        }
+    }
+    // Rå målinger ryddet (eller hul): brug timetabellen
+    $h = intdiv($t, 3600) * 3600;
+    $q['hb']->execute([nummer(), $id, $h]);
+    $hb = $q['hb']->fetch(PDO::FETCH_NUM);
+    if (!$hb) {
+        return null;
+    }
+    $q['ha']->execute([nummer(), $id, $h]);
+    $ha = $q['ha']->fetch(PDO::FETCH_NUM);
+    if ($ha && (int)$ha[0] === $h && (int)$hb[0] === $h - 3600 && (float)$ha[1] >= (float)$hb[1]) {
+        return ((float)$hb[1] + (float)$ha[1]) / 2;
+    }
+    return (float)$hb[1];
 }
 
 /** Første tidspunkt med målinger for tællerne. */

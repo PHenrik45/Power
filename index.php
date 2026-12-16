@@ -303,6 +303,10 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     <?php endforeach; ?>
     <p class="hint">
       Forbrug: <?= h($names($el['use']) ?: 'ikke fundet') ?> · Produktion: <?= h($names($el['prod']) ?: 'ikke fundet') ?>.
+      <?php foreach (array_merge($el['use'], $el['prod']) as $cid): $cp = $points[$cid]; ?>
+        <br><?= h($cp['name']) ?> (<?= (int)$cid ?>): <?= h(number_format((float)$cp['value'], 2, ',', '.') . ' ' . $cp['unit']) ?>
+        · ændret i myUplink <?= h(date('d-m H:i', (int)$cp['ts'])) ?> · hentet <?= h(date('d-m H:i', (int)$cp['updated'])) ?>
+      <?php endforeach; ?>
       <?php if (array_filter(array_column($el['rows'], 'fra_start'))): ?>
         <br>* Målingerne startede <?= h(date('d-m-Y H:i', (int)$el['first'])) ?>. For perioder der begynder før, regnes fra tællerens start (0), ligesom appen gør for en ny varmepumpe.
       <?php endif; ?>
