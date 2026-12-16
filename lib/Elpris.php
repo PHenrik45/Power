@@ -223,7 +223,7 @@ function consumption_ids(array $points): array
     }
     $best = [];
     foreach ($points as $id => $p) {
-        if (!in_array($p['unit'], ['kWh', 'MWh'], true) || $p['writable']) {
+        if (!in_array($p['unit'], ['kWh', 'MWh'], true) || $p['writable'] || preg_match('/seneste time|last hour|previous hour/iu', $p['name'])) {
             continue;
         }
         $n = $p['name'];
@@ -359,7 +359,7 @@ function production_ids(array $points): array
     }
     $found = [];
     foreach ($points as $id => $p) {
-        if (!in_array($p['unit'], ['kWh', 'MWh'], true) || $p['writable']) {
+        if (!in_array($p['unit'], ['kWh', 'MWh'], true) || $p['writable'] || preg_match('/seneste time|last hour|previous hour/iu', $p['name'])) {
             continue;
         }
         if (preg_match('/produc|produkt|afgivet|leveret|delivered|generated|varmemængde|heat meter/iu', $p['name'])
@@ -378,6 +378,95 @@ function production_ids(array $points): array
 }
 
 /** Aktuel tællerstand (kWh) – summen af tællerne. */
+/**
+ * Pumpens energilog: parametre for brugt/produceret energi "i den seneste time" (0,01 kWh opløsning).
+ * Mere præcist end de samlede tællere, der kun tæller hele kWh. $kind: 'use' eller 'prod'.
+ */
+function hourly_log_ids(array $points, string $kind): array
+{
+    static $cache = [];
+    $key = nummer() . $kind;
+    if (isset($cache[$key])) {
+        return $cache[$key];
+    }
+    $re = $kind === 'use' ? '/brugt energi|used energy|energy used|consumed energy/iu' : '/produceret energi|produced energy|energy produced/iu';
+    $ids = [];
+    foreach ($points as $id => $p) {
+        if ($p['unit'] !== 'kWh' || $p['writable']) {
+            continue;
+        }
+        $n = str_replace("\u{AD}", '', $p['name']);
+        if (preg_match('/seneste time|last hour|previous hour/iu', $n) && preg_match($re, $n)) {
+            $ids[] = (int)$id;
+        }
+    }
+    return $cache[$key] = $ids;
+}
+
+/**
+ * kWh pr. time [hour_ts => kWh] fra energiloggen. Værdien for time H opdateres af pumpen kort efter
+ * timeskiftet, så den aflæses som den sidste måling i time H+1.
+ */
+function hourly_log_kwh(array $ids, int $from, int $to): array
+{
+    if (!$ids) {
+        return [];
+    }
+    $from = intdiv($from, 3600) * 3600;
+    $ph = implode(',', array_fill(0, count($ids), '?'));
+    $st = db()->prepare('SELECT parameter_id, ts, value FROM ' . t('Readings') . "
+        WHERE nummer = ? AND parameter_id IN ($ph) AND ts >= ? AND ts < ? ORDER BY ts");
+    $st->execute([nummer(), ...$ids, $from + 3600, $to + 3600]);
+    $last = [];
+    foreach ($st as $row) {
+        $ts = (int)$row['ts'];
+        if ($ts % 3600 < 240) {
+            continue; // lige efter timeskiftet kan værdien stadig være den forrige times
+        }
+        $last[intdiv($ts, 3600) * 3600 - 3600][(int)$row['parameter_id']] = (float)$row['value'];
+    }
+    $out = [];
+    foreach ($last as $h => $vals) {
+        if ($h >= $from && $h < $to) {
+            $out[$h] = array_sum($vals);
+        }
+    }
+    ksort($out);
+    return $out;
+}
+
+/**
+ * Forbrug ('use') eller produktion ('prod') pr. time: energiloggen hvor den findes,
+ * de samlede tællere for timerne før energiloggen blev målt.
+ */
+function energy_hourly(string $kind, array $points, int $from, int $to): array
+{
+    $ids = $kind === 'use' ? consumption_ids($points) : production_ids($points);
+    $log = hourly_log_kwh(hourly_log_ids($points, $kind), $from, $to);
+    if (!$log) {
+        return counter_deltas($ids, $points, $from, $to);
+    }
+    $first = array_key_first($log);
+    $out = $first > intdiv($from, 3600) * 3600 ? counter_deltas($ids, $points, $from, $first) : [];
+    foreach ($log as $h => $v) {
+        $out[$h] = $v;
+    }
+    ksort($out);
+    return $out;
+}
+
+/** Tællernes værdi ved første måling (til perioder, der begynder før målingerne). */
+function counter_start_value(array $ids, array $points): float
+{
+    $st = db()->prepare('SELECT min_value FROM ' . t('Hourly') . ' WHERE nummer = ? AND parameter_id = ? ORDER BY hour_ts LIMIT 1');
+    $sum = 0.0;
+    foreach ($ids as $id) {
+        $st->execute([nummer(), $id]);
+        $sum += (float)$st->fetchColumn() * (($points[$id]['unit'] ?? '') === 'MWh' ? 1000 : 1);
+    }
+    return $sum;
+}
+
 function counter_total(array $ids, array $points): ?float
 {
     if (!$ids) {
@@ -394,8 +483,8 @@ function counter_total(array $ids, array $points): ?float
 /** Forbrug og produktion grupperet i perioder. */
 function energy_periods(array $points, string $gran, int $from, int $to): array
 {
-    $use  = counter_deltas(consumption_ids($points), $points, $from, $to);
-    $prod = counter_deltas(production_ids($points), $points, $from, $to);
+    $use  = energy_hourly('use', $points, $from, $to);
+    $prod = energy_hourly('prod', $points, $from, $to);
     $out = [];
     foreach ([['forbrug', $use], ['produktion', $prod]] as [$k, $series]) {
         foreach ($series as $h => $kwh) {
@@ -434,7 +523,10 @@ function hourly_cost(array $ids, array $points, int $from, int $to): array
     }
 
     // Forbrug = stigning i tæller(e) fra timen før
-    foreach (counter_deltas($ids, $points, $from, $to) as $h => $kwh) {
+    $deltas = $ids === consumption_ids($points)
+        ? energy_hourly('use', $points, $from, $to)
+        : counter_deltas($ids, $points, $from, $to);
+    foreach ($deltas as $h => $kwh) {
         $rows[$h] ??= ['kwh' => null, 'pris' => null, 'kr' => null];
         $rows[$h]['kwh'] = $kwh;
     }
@@ -683,9 +775,12 @@ function keyfig_tiles(array $points, array $selection): array
     $energy = null;
     $energyOf = function () use (&$energy, $points, $day) {
         if ($energy === null) {
-            $use  = counter_change(consumption_ids($points), $points, $day);
-            $prod = counter_change(production_ids($points), $points, $day);
-            $energy = [$use, $prod];
+            $now = time();
+            $e = function (string $kind) use ($points, $day, $now): ?array {
+                $s = energy_hourly($kind, $points, $now - $day, $now);
+                return $s ? [array_sum($s), min($day, $now - array_key_first($s))] : null;
+            };
+            $energy = [$e('use'), $e('prod')];
         }
         return $energy;
     };
@@ -871,8 +966,8 @@ function keyfig_chart(array $points, string $key, string $range): array
             break;
         case 'k:energi':
         case 'k:cop':
-            $use  = $group(counter_deltas(consumption_ids($points), $points, $from, $to));
-            $prod = $group(counter_deltas(production_ids($points), $points, $from, $to));
+            $use  = $group(energy_hourly('use', $points, $from, $to));
+            $prod = $group(energy_hourly('prod', $points, $from, $to));
             if ($key === 'k:energi') {
                 $series['Forbrug'] = $use;
                 $series['Produktion'] = $prod;
@@ -1292,20 +1387,27 @@ function energilog(array $points): array
         'I år'        => strtotime(date('Y-01-01')),
         'I alt'       => null,
     ];
+    $now  = time();
+    $hasU = $use || hourly_log_ids($points, 'use');
+    $hasP = $prod || hourly_log_ids($points, 'prod');
+    $sumUse  = fn(int $from) => $hasU ? array_sum(energy_hourly('use', $points, $from, $now)) : null;
+    $sumProd = fn(int $from) => $hasP ? array_sum(energy_hourly('prod', $points, $from, $now)) : null;
     $rows = [];
     foreach ($periods as $label => $start) {
-        $u = $totU;
-        $p = $totP;
-        $fromStart = $start === null;
-        if ($start !== null) {
-            $bu = $use ? counter_before($use, $points, $start) : null;
-            $bp = $prod ? counter_before($prod, $points, $start) : null;
-            $fromStart = $bu === null || $bp === null;
-            $u = $totU === null ? null : $totU - ($bu ?? 0.0);
-            $p = $totP === null ? null : $totP - ($bp ?? 0.0);
+        $fromStart = $start === null || $first === null || $start < $first;
+        if (!$fromStart) {
+            $u = $sumUse($start);
+            $p = $sumProd($start);
+        } elseif ($first !== null) {
+            // Perioden begynder før målingerne: tællerens værdi ved start + energien siden
+            $u = $hasU ? counter_start_value($use, $points) + $sumUse($first) : null;
+            $p = $hasP ? counter_start_value($prod, $points) + $sumProd($first) : null;
+        } else {
+            $u = $totU;
+            $p = $totP;
         }
         $kr = null;
-        if (($start ?? $first) !== null && $use) {
+        if (($start ?? $first) !== null && $hasU) {
             try {
                 foreach (hourly_cost($use, $points, $start ?? $first, time() + 3600) as $r) {
                     if ($r['kr'] !== null) {
@@ -1325,7 +1427,8 @@ function energilog(array $points): array
             'fra_start' => $fromStart && $start !== null,
         ];
     }
-    return ['rows' => $rows, 'first' => $first, 'use' => $use, 'prod' => $prod, 'effekt' => current_power($points)];
+    return ['rows' => $rows, 'first' => $first, 'use' => $use, 'prod' => $prod, 'effekt' => current_power($points),
+        'log_use' => hourly_log_ids($points, 'use'), 'log_prod' => hourly_log_ids($points, 'prod')];
 }
 
 /* ---------------------------------------------------------------------------

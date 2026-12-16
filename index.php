@@ -302,7 +302,12 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     </div>
     <?php endforeach; ?>
     <p class="hint">
+      <?php if ($el['log_use'] || $el['log_prod']): ?>
+        Beregnet time for time fra pumpens energilog (afsluttede timer) – forbrug: <?= h($names($el['log_use']) ?: 'ikke fundet') ?> · produktion: <?= h($names($el['log_prod']) ?: 'ikke fundet') ?>.<br>
+        Samlede tællere (hele kWh, bruges før energiloggen blev målt): <?= h($names($el['use']) ?: 'ikke fundet') ?> · <?= h($names($el['prod']) ?: 'ikke fundet') ?>.
+      <?php else: ?>
       Forbrug: <?= h($names($el['use']) ?: 'ikke fundet') ?> · Produktion: <?= h($names($el['prod']) ?: 'ikke fundet') ?>.
+      <?php endif; ?>
       <?php foreach (array_merge($el['use'], $el['prod']) as $cid): $cp = $points[$cid]; ?>
         <br><?= h($cp['name']) ?> (<?= (int)$cid ?>): <?= h(number_format((float)$cp['value'], 2, ',', '.') . ' ' . $cp['unit']) ?>
         · ændret i myUplink <?= h(date('d-m H:i', (int)$cp['ts'])) ?> · hentet <?= h(date('d-m H:i', (int)$cp['updated'])) ?>
