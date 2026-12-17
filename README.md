@@ -7,7 +7,7 @@ temperaturer, energi/effekt, drift & alarmer og ventilation med grafer.
 
 | Fil | Formål |
 |---|---|
-| `index.php` | Dashboard (oversigt + "Alle parametre") |
+| `index.php` | Dashboard (oversigt, temperaturer, ventilation, energilog, varmekreds, elpris, alle parametre, indstillinger) |
 | `api.php` | JSON til graferne |
 | `collect.php` | Henter data fra myUplink → databasen for alle forbundne numre (kun cron, 404 via web) |
 | `myuplink.php` | Forbinder et nummer med brugerens egen myUplink-konto (OAuth) |
@@ -82,8 +82,8 @@ vises et standardvalg. Hvilke parametre der ligger bag de beregnede tal (fx elti
 
 ## Afrimninger
 
-Under **Drift** vises antal afrimninger pr. døgn (seneste 30 døgn), og "Afrimninger seneste døgn"
-kan vælges som nøgletal. Kilden findes automatisk, i denne rækkefølge: en tæller for antal
+"Afrimninger seneste døgn" kan vælges som nøgletal på oversigten (klik for graf pr. døgn).
+Kilden findes automatisk, i denne rækkefølge: en tæller for antal
 afrimninger, en driftstilstand med værdien "Afrimning", en status-parameter for afrimning,
 "tid siden afrimning" (hver nulstilling tælles) eller info-meddelelser "Afrimning" fra myUplink.
 Den anvendte kilde står under grafen. Vælg selv parameter og evt. tekst
