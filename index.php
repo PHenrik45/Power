@@ -4,7 +4,7 @@ require __DIR__ . '/lib/bootstrap.php'; // kræver adgang (adgang_kraev) og væl
 require __DIR__ . '/lib/Elpris.php';
 require __DIR__ . '/lib/MyUplink.php';
 
-$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'energilog', 'varmekreds', 'indstillinger'], true) ? $_GET['side'] : 'oversigt';
+$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'energilog', 'varmekreds', 'indstillinger', 'temperaturer', 'ventilation'], true) ? $_GET['side'] : 'oversigt';
 $error = null;
 $points = $members = $alarms = $history = [];
 $lastCollect = null;
@@ -170,6 +170,8 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
   <div class="adgang"><?= adgang_vaelger() ?></div>
   <nav>
     <a href="./" class="<?= $side === 'oversigt' ? 'on' : '' ?>">Oversigt</a>
+    <a href="?side=temperaturer" class="<?= $side === 'temperaturer' ? 'on' : '' ?>">Temperaturer</a>
+    <a href="?side=ventilation" class="<?= $side === 'ventilation' ? 'on' : '' ?>">Ventilation</a>
     <a href="?side=energilog" class="<?= $side === 'energilog' ? 'on' : '' ?>">Energilog</a>
     <a href="?side=varmekreds" class="<?= $side === 'varmekreds' ? 'on' : '' ?>">Varmekreds</a>
     <a href="?side=elpris" class="<?= $side === 'elpris' ? 'on' : '' ?>">Elpris</a>
@@ -482,8 +484,11 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
 
 <?php else:
     $tiles = [];
-    try { $tiles = keyfig_tiles($points, keyfig_selection($points)); } catch (Throwable $e) { error_log('nøgletal: ' . $e->getMessage()); }
+    if ($side === 'oversigt') {
+        try { $tiles = keyfig_tiles($points, keyfig_selection($points)); } catch (Throwable $e) { error_log('nøgletal: ' . $e->getMessage()); }
+    }
 ?>
+<?php if ($side === 'oversigt'): ?>
 
   <?php if ($tiles): ?>
   <section class="card keyfig">
@@ -543,17 +548,22 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     <?php endif; ?>
   </section>
 
+<?php endif; ?>
   <?php
   $useIds  = consumption_ids($points);
   $prodIds = production_ids($points);
-  $hasEnergy = $useIds || $prodIds;
   $rangesShown = false;
-  // Drift først (lige efter alarmer), derefter de øvrige sektioner
-  foreach (['drift', 'temperaturer', 'energi', 'ventilation'] as $sec):
+  // Oversigten viser energi; temperaturer og ventilation har egne menupunkter
+  foreach ($side === 'oversigt' ? ['energi'] : [$side] as $sec):
       $ids = $members[$sec] ?? [];
-      // Tællerne vises i energiblokken under Drift
+      // De samlede tællere vises under Energilog
       $ids = array_values(array_diff($ids, $useIds, $prodIds));
-      if (!$ids && !($sec === 'drift' && $hasEnergy)) { continue; }
+      if (!$ids):
+          if ($side !== 'oversigt'): ?>
+  <section class="card"><h2><?= h(sections()[$sec]['titel']) ?></h2><p class="hint">Ingen parametre fundet.</p></section>
+  <?php   endif;
+          continue;
+      endif;
       $charts = chart_ids($ids, $points);
       if (!$rangesShown):
           $rangesShown = true;
@@ -568,63 +578,6 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
   <?php endif; ?>
   <section class="card">
     <h2><?= h(sections()[$sec]['titel']) ?></h2>
-    <?php if ($sec === 'drift' && $hasEnergy):
-        $fmt = fn(?float $v, int $d = 0) => $v === null ? '–' : number_format($v, $d, ',', '.');
-        $totUse  = counter_total($useIds, $points);
-        $totProd = counter_total($prodIds, $points);
-        $sumOf = function (string $gran, int $from, int $to) use ($points): array {
-            $u = $p = 0.0;
-            foreach (energy_periods($points, $gran, $from, $to) as $r) { $u += $r['forbrug'] ?? 0; $p += $r['produktion'] ?? 0; }
-            return [$u, $p];
-        };
-        [$dagU, $dagP] = $sumOf('day', strtotime('today'), strtotime('tomorrow'));
-        [$mdU, $mdP]   = $sumOf('month', strtotime(date('Y-m-01')), strtotime('tomorrow'));
-        $cop = fn(float $p, float $u) => $u > 0.05 ? number_format($p / $u, 2, ',', '.') : '–';
-    ?>
-    <div class="tiles energy">
-      <div class="tile" title="<?= h(implode(' + ', array_map(fn($i) => $points[$i]['name'] . " ($i)", $useIds))) ?>">
-        <div class="label">Samlet forbrug</div><div class="value"><?= $fmt($totUse) ?> kWh</div></div>
-      <div class="tile" title="<?= h(implode(' + ', array_map(fn($i) => $points[$i]['name'] . " ($i)", $prodIds))) ?>">
-        <div class="label">Samlet produktion</div><div class="value"><?= $fmt($totProd) ?> kWh</div></div>
-      <div class="tile"><div class="label">COP i alt (produktion ÷ forbrug)</div>
-        <div class="value"><?= $totUse && $totProd ? $cop($totProd, $totUse) : '–' ?></div></div>
-      <div class="tile"><div class="label">I dag: forbrug / produktion</div>
-        <div class="value"><?= $fmt($dagU, 1) ?> / <?= $fmt($dagP, 1) ?> kWh</div></div>
-      <div class="tile"><div class="label">Denne måned: forbrug / produktion</div>
-        <div class="value"><?= $fmt($mdU) ?> / <?= $fmt($mdP) ?> kWh</div></div>
-      <div class="tile"><div class="label">COP denne måned</div><div class="value"><?= $cop($mdP, $mdU) ?></div></div>
-    </div>
-    <div class="row periodnav">
-      <button type="button" id="e-prev" aria-label="Forrige periode">‹</button>
-      <strong id="e-label">…</strong>
-      <button type="button" id="e-next" aria-label="Næste periode">›</button>
-      <span class="hint" id="e-sum"></span>
-      <span class="ranges" role="group" aria-label="Opdeling" style="margin:0 0 0 auto">
-        <button type="button" data-egran="hour">Time</button>
-        <button type="button" data-egran="day" class="on">Dag</button>
-        <button type="button" data-egran="week">Uge</button>
-        <button type="button" data-egran="month">Måned</button>
-      </span>
-    </div>
-    <div class="chart"><canvas id="energy-chart"></canvas></div>
-    <?php if (!$useIds || !$prodIds): ?>
-      <p class="hint warn">Fandt ikke <?= !$useIds ? 'forbrugs' : 'produktions' ?>-tælleren automatisk – angiv id under <a href="?side=indstillinger">Indstillinger</a> (se kWh-listen under Elpris → Opsætning).</p>
-    <?php endif; ?>
-    <?php endif; ?>
-    <?php if ($sec === 'drift' && ($defrost = defrost_source($points))): ?>
-      <h3>Afrimninger pr. døgn</h3>
-      <div class="chart"><canvas class="kf-bars" data-key="k:afrimning" data-range="30d"></canvas></div>
-      <p class="hint">Seneste 30 døgn · kilde: <?= h($defrost['kilde']) ?>
-        <?php if ($ds = defrost_stats($defrost, $points)): ?><br><?= h($ds) ?><?php endif; ?>
-        <?php $lf = json_decode((string)meta_get('last_fast'), true); ?>
-        <br><?= $lf && $lf['t'] > time() - 600
-            ? 'Hurtig opsamling (hvert minut) kører – sidst ' . h(date('H:i', (int)$lf['t']))
-            : 'Hurtig opsamling kører ikke – korte afrimninger kan blive overset (se README: <code>collect.php hurtig</code>)' ?></p>
-    <?php endif; ?>
-    <?php if ($sec === 'drift' && !empty($GLOBALS['defrost_note'])): ?>
-      <p class="hint warn">Afrimninger: <?= h($GLOBALS['defrost_note']) ?></p>
-    <?php endif; ?>
-    <?php if ($sec === 'drift' && $hasEnergy && $ids): ?><h3>Driftsdata</h3><?php endif; ?>
     <div class="tiles">
       <?php foreach ($ids as $id): $p = $points[$id]; ?>
         <div class="tile" title="Id <?= (int)$id ?>">
