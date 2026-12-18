@@ -171,3 +171,18 @@ td.center { text-align: center; }
 }
 .adgang form { margin: 0; }
 .adgang select { font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--grid); background: var(--bg); color: var(--text); }
+
+/* Projektmenu (fra adgangssystemet) */
+.projektbar {
+  display: flex; align-items: center; gap: 12px; padding: 6px 24px;
+  background: var(--bg); border-bottom: 1px solid var(--grid); font-size: 13px;
+}
+.projektbar .projekter { flex: 1; min-width: 0; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.projektbar .projekter::-webkit-scrollbar { display: none; }
+.projektbar ul { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; white-space: nowrap; }
+.projektbar li a { display: block; padding: 4px 10px; border-radius: 6px; color: var(--muted); text-decoration: none; }
+.projektbar li a:hover { color: var(--text); background: var(--card); }
+.projektbar li.aktiv a { color: var(--text); background: var(--card); font-weight: 600; }
+.projektbar .bruger { margin-left: auto; color: var(--muted); white-space: nowrap; }
+.projektbar .bruger a { color: var(--accent); }
+@media (max-width: 600px) { .projektbar { padding: 6px 12px; } }

@@ -45,6 +45,11 @@ En admin uden valgt nummer ser kun en besked om at vælge et nummer.
 
 **Giv en bruger adgang:** admin-siden → projektet → fanen **Adgang** → vælg bruger og nummer.
 
+**Projektmenu:** Øverst vises (når man er logget ind) links til de projekter, brugeren har adgang til,
+fra `adgang_projekter()` – plus brugerens navn og et link **Enhed** til `/Web/admin/tilmeld.php`.
+Menuen skjules, hvis der kun er ét projekt. Menunavnet sættes i admin under projektets
+**Indstillinger → Beskrivelse**.
+
 **Forbind varmepumpen:** brugeren åbner **Indstillinger** → *Forbind med myUplink*, logger ind hos
 myUplink og giver siden læseadgang (READSYSTEM). Siden gemmer kun et krypteret refresh-token –
 aldrig brugerens kodeord – og henter derefter data automatisk hvert 10. minut. Forbindelsen kan
