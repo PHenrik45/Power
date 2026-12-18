@@ -34,9 +34,11 @@ temperaturer, energi/effekt, drift & alarmer og ventilation med grafer.
 
 **Offentlig visning:** Uden login vises nummer `offentligt_nummer` (standard 1) skrivebeskyttet:
 alle sider undtagen Indstillinger, uden mulighed for at gemme noget. Sæt `'offentligt_nummer' => 0`
-for at kræve login overalt. **Log ind** øverst (`login.php`) husker på enheden, at den skal bruge
-adgangssystemet; **Offentlig visning** (`visning.php`) skifter tilbage. Forbindelse til myUplink
-(`myuplink.php`) kræver altid login.
+for at kræve login overalt. Er enheden tilmeldt adgangssystemet (dets enhedscookie `AUTH_COOKIE`
+findes), logges man automatisk ind. **Offentlig visning** (`visning.php`) viser siden som gæst på
+enheden; **Log ind** (`login.php`) skifter tilbage. Forbindelse til myUplink (`myuplink.php`)
+kræver altid login. Bemærk: en tilmeldt enhed uden adgang til projektet får adgangssystemets
+"Ingen adgang"-side i stedet for den offentlige visning.
 
 Med login styres adgangen af det fælles adgangssystem (`/Web/admin/adgang.php`): siderne og `api.php`
 kalder `adgang_kraev()`, og **alle data læses og skrives kun for brugerens valgte nummer**

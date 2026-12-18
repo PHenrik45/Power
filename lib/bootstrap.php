@@ -47,9 +47,10 @@ function bruger(): ?array
 }
 
 // --- Adgang ---
-// Uden login: offentlig, skrivebeskyttet visning af ét nummer ('offentligt_nummer', standard 1; 0 = slået fra).
-// Med login (cookien vp_login sat af login.php, eller en side der kræver login): domænets adgangssystem.
-// Cookien giver ingen adgang i sig selv – den vælger kun, at adgang_kraev() skal kaldes.
+// Er enheden tilmeldt adgangssystemet (dets enhedscookie findes), bruges det automatisk: adgang_kraev().
+// Ellers: offentlig, skrivebeskyttet visning af ét nummer ('offentligt_nummer', standard 1; 0 = slået fra).
+// Cookien vp_login: '1' = brug altid adgangssystemet (login.php), '0' = vis som gæst (visning.php).
+// Cookierne giver ingen adgang i sig selv – de vælger kun, om adgang_kraev() skal kaldes.
 const VP_LOGIN_COOKIE = 'vp_login';
 
 /** Er dette en anonym, skrivebeskyttet visning? */
@@ -69,10 +70,12 @@ function kraev_skriveadgang(): void
 }
 
 if (!is_cli()) {
-    $offNr = (int)(cfg_find('offentligt_nummer') !== '' ? cfg_find('offentligt_nummer') : 1);
-    $login = !empty($GLOBALS['vp_kraev_login']) || ($_COOKIE[VP_LOGIN_COOKIE] ?? '') === '1' || $offNr <= 0;
+    require dirname(__DIR__, 3) . '/Web/admin/adgang.php';
+    $offNr  = (int)(cfg_find('offentligt_nummer') !== '' ? cfg_find('offentligt_nummer') : 1);
+    $valg   = (string)($_COOKIE[VP_LOGIN_COOKIE] ?? '');
+    $enhed  = defined('AUTH_COOKIE') && !empty($_COOKIE[AUTH_COOKIE]);
+    $login  = !empty($GLOBALS['vp_kraev_login']) || $offNr <= 0 || $valg === '1' || ($enhed && $valg !== '0');
     if ($login) {
-        require dirname(__DIR__, 3) . '/Web/admin/adgang.php';
         $GLOBALS['vp_bruger'] = adgang_kraev();
         $n = $GLOBALS['vp_bruger']['nummer'] ?? null;
         Nummer::set($n === null ? null : (int)$n);
@@ -85,7 +88,7 @@ if (!is_cli()) {
         session_start();
     }
     header('Cache-Control: no-store');
-    unset($n, $login, $offNr);
+    unset($n, $login, $offNr, $valg, $enhed);
 }
 
 function cfg(?string $key = null)
