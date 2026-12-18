@@ -150,6 +150,25 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
 <link rel="stylesheet" href="<?= asset('assets/style.css') ?>">
 </head>
 <body>
+<?php
+// Projektmenu fra adgangssystemet (kun efter adgang_kraev(), dvs. når man er logget ind)
+$projekter = !offentlig() && function_exists('adgang_projekter') ? adgang_projekter() : [];
+$b = bruger();
+?>
+<?php if (!offentlig()): ?>
+<div class="projektbar">
+  <?php if (count($projekter) > 1): ?>
+  <nav class="projekter" aria-label="Projekter"><ul>
+    <?php foreach ($projekter as $p): ?>
+      <li<?= !empty($p['aktiv']) ? ' class="aktiv"' : '' ?>><a href="<?= htmlspecialchars((string)$p['url'], ENT_QUOTES) ?>"<?= !empty($p['aktiv']) ? ' aria-current="page"' : '' ?> title="<?= htmlspecialchars((string)($p['beskrivelse'] ?? ''), ENT_QUOTES) ?>"><?= htmlspecialchars((string)$p['titel'], ENT_QUOTES) ?></a></li>
+    <?php endforeach; ?>
+  </ul></nav>
+  <?php endif; ?>
+  <span class="bruger">
+    <?php if ($b): ?><?= h((string)$b['navn']) ?> · <?php endif; ?><a href="/Web/admin/tilmeld.php">Enhed</a>
+  </span>
+</div>
+<?php endif; ?>
 <header class="top">
   <div>
     <h1><?= h($deviceName) ?></h1>
