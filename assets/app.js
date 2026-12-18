@@ -17,6 +17,13 @@
     });
   }
 
+  // --- Projektmenu: luk ved klik udenfor eller Escape ---
+  var pm = document.querySelector('.projektmenu');
+  if (pm) {
+    document.addEventListener('click', function (e) { if (pm.open && !pm.contains(e.target)) pm.open = false; });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && pm.open) { pm.open = false; pm.querySelector('summary').focus(); } });
+  }
+
   // --- Filter på "Alle parametre" ---
   var filter = document.getElementById('filter');
   if (filter) {

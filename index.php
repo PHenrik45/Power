@@ -156,18 +156,20 @@ $projekter = !offentlig() && function_exists('adgang_projekter') ? adgang_projek
 $b = bruger();
 ?>
 <?php if (!offentlig()): ?>
-<div class="projektbar">
-  <?php if (count($projekter) > 1): ?>
-  <nav class="projekter" aria-label="Projekter"><ul>
-    <?php foreach ($projekter as $p): ?>
-      <li<?= !empty($p['aktiv']) ? ' class="aktiv"' : '' ?>><a href="<?= htmlspecialchars((string)$p['url'], ENT_QUOTES) ?>"<?= !empty($p['aktiv']) ? ' aria-current="page"' : '' ?> title="<?= htmlspecialchars((string)($p['beskrivelse'] ?? ''), ENT_QUOTES) ?>"><?= htmlspecialchars((string)$p['titel'], ENT_QUOTES) ?></a></li>
-    <?php endforeach; ?>
-  </ul></nav>
-  <?php endif; ?>
-  <span class="bruger">
-    <?php if ($b): ?><?= h((string)$b['navn']) ?> · <?php endif; ?><a href="/Web/admin/tilmeld.php">Enhed</a>
-  </span>
-</div>
+<details class="projektmenu">
+  <summary aria-label="Projektmenu" title="Projekter"><span class="ikon" aria-hidden="true"></span></summary>
+  <div class="dropdown">
+    <?php if ($b): ?><div class="bruger"><?= h((string)$b['navn']) ?></div><?php endif; ?>
+    <?php if (count($projekter) > 1): ?>
+    <nav aria-label="Projekter"><ul>
+      <?php foreach ($projekter as $p): ?>
+        <li<?= !empty($p['aktiv']) ? ' class="aktiv"' : '' ?>><a href="<?= htmlspecialchars((string)$p['url'], ENT_QUOTES) ?>"<?= !empty($p['aktiv']) ? ' aria-current="page"' : '' ?> title="<?= htmlspecialchars((string)($p['beskrivelse'] ?? ''), ENT_QUOTES) ?>"><?= htmlspecialchars((string)$p['titel'], ENT_QUOTES) ?></a></li>
+      <?php endforeach; ?>
+    </ul></nav>
+    <?php endif; ?>
+    <a class="enhed" href="/Web/admin/tilmeld.php">Enhed</a>
+  </div>
+</details>
 <?php endif; ?>
 <header class="top">
   <div>

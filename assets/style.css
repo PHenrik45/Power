@@ -172,17 +172,30 @@ td.center { text-align: center; }
 .adgang form { margin: 0; }
 .adgang select { font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--grid); background: var(--bg); color: var(--text); }
 
-/* Projektmenu (fra adgangssystemet) */
-.projektbar {
-  display: flex; align-items: center; gap: 12px; padding: 6px 24px;
-  background: var(--bg); border-bottom: 1px solid var(--grid); font-size: 13px;
+/* Projektmenu (fra adgangssystemet): ikon øverst til højre med dropdown */
+.top { padding-right: 72px; }
+.projektmenu { position: absolute; top: 14px; right: 16px; z-index: 50; }
+.projektmenu summary {
+  list-style: none; cursor: pointer; width: 40px; height: 40px; border-radius: 8px;
+  display: grid; place-items: center; border: 1px solid var(--grid); background: var(--card);
 }
-.projektbar .projekter { flex: 1; min-width: 0; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
-.projektbar .projekter::-webkit-scrollbar { display: none; }
-.projektbar ul { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; white-space: nowrap; }
-.projektbar li a { display: block; padding: 4px 10px; border-radius: 6px; color: var(--muted); text-decoration: none; }
-.projektbar li a:hover { color: var(--text); background: var(--card); }
-.projektbar li.aktiv a { color: var(--text); background: var(--card); font-weight: 600; }
-.projektbar .bruger { margin-left: auto; color: var(--muted); white-space: nowrap; }
-.projektbar .bruger a { color: var(--accent); }
-@media (max-width: 600px) { .projektbar { padding: 6px 12px; } }
+.projektmenu summary::-webkit-details-marker { display: none; }
+.projektmenu summary:hover, .projektmenu[open] summary { background: var(--bg); }
+.projektmenu .ikon, .projektmenu .ikon::before, .projektmenu .ikon::after {
+  display: block; width: 18px; height: 2px; background: var(--text); border-radius: 1px; position: relative; content: "";
+}
+.projektmenu .ikon::before { position: absolute; top: -6px; }
+.projektmenu .ikon::after { position: absolute; top: 6px; }
+.projektmenu .dropdown {
+  position: absolute; right: 0; top: 46px; min-width: 220px; max-width: calc(100vw - 32px);
+  max-height: 70vh; overflow-y: auto; background: var(--card); border: 1px solid var(--grid);
+  border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .15); padding: 6px; font-size: 14px;
+}
+.projektmenu .bruger { padding: 8px 10px; color: var(--muted); font-size: 13px; border-bottom: 1px solid var(--grid); margin-bottom: 4px; }
+.projektmenu ul { list-style: none; margin: 0; padding: 0; }
+.projektmenu li a, .projektmenu a.enhed {
+  display: block; padding: 8px 10px; border-radius: 6px; color: var(--text); text-decoration: none;
+}
+.projektmenu li a:hover, .projektmenu a.enhed:hover { background: var(--bg); }
+.projektmenu li.aktiv a { font-weight: 600; background: var(--bg); }
+.projektmenu a.enhed { color: var(--accent); border-top: 1px solid var(--grid); margin-top: 4px; }

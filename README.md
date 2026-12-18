@@ -45,7 +45,7 @@ En admin uden valgt nummer ser kun en besked om at vælge et nummer.
 
 **Giv en bruger adgang:** admin-siden → projektet → fanen **Adgang** → vælg bruger og nummer.
 
-**Projektmenu:** Øverst vises (når man er logget ind) links til de projekter, brugeren har adgang til,
+**Projektmenu:** Menuikonet øverst til højre (når man er logget ind) åbner en liste med de projekter, brugeren har adgang til,
 fra `adgang_projekter()` – plus brugerens navn og et link **Enhed** til `/Web/admin/tilmeld.php`.
 Menuen skjules, hvis der kun er ét projekt. Menunavnet sættes i admin under projektets
 **Indstillinger → Beskrivelse**.
