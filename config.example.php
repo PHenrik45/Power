@@ -54,6 +54,10 @@ return [
     // og indstillingerne i config.php gælder som standard for det.
     'ejer_nummer' => 1,
 
+    // Offentlig visning uden login: dette nummer vises skrivebeskyttet for alle, der ikke er logget ind.
+    // 0 = slået fra (siden kræver altid login).
+    'offentligt_nummer' => 1,
+
     // Valgfrie myUplink-indstillinger
     'myuplink' => [
         'device_id'     => '',   // kun ejer_nummer: tom = find automatisk (første enhed på kontoen)

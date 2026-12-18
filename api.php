@@ -24,6 +24,11 @@ if (($_GET['mode'] ?? '') === 'settings') {
         echo json_encode(['error' => 'Kun POST']);
         exit;
     }
+    if (offentlig()) {
+        http_response_code(403);
+        echo json_encode(['error' => 'Kun visning – log ind for at ændre']);
+        exit;
+    }
     // Kun fra sidens egen side (beskytter mod at andre sites gemmer på dine vegne)
     if (!same_origin()) {
         http_response_code(403);

@@ -49,6 +49,7 @@ if (Nummer::get() === null) {
 } else {
     // Gem indstillinger (POST → redirect, så en genindlæsning ikke sender formularen igen)
     if ($side === 'indstillinger' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+        kraev_skriveadgang();
         if (!same_origin()) {
             http_response_code(403);
             exit('Forkert oprindelse');
@@ -167,7 +168,13 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     </p>
     <?php endif; ?>
   </div>
-  <div class="adgang"><?= adgang_vaelger() ?></div>
+  <div class="adgang">
+    <?php if (offentlig()): ?>
+      <span class="hint">Kun visning</span> <a href="login.php">Log ind</a>
+    <?php else: ?>
+      <?= adgang_vaelger() ?> <a class="hint" href="visning.php" title="Vis siden som gæst (skrivebeskyttet) på denne enhed">Offentlig visning</a>
+    <?php endif; ?>
+  </div>
   <nav>
     <a href="?side=energilog" class="<?= $side === 'energilog' ? 'on' : '' ?>">Energilog</a>
     <a href="?side=elpris" class="<?= $side === 'elpris' ? 'on' : '' ?>">Elpris</a>
@@ -176,7 +183,9 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     <a href="?side=ventilation" class="<?= $side === 'ventilation' ? 'on' : '' ?>">Ventilation</a>
     <a href="?side=varmekreds" class="<?= $side === 'varmekreds' ? 'on' : '' ?>">Varmekreds</a>
     <a href="?side=alle" class="<?= $side === 'alle' ? 'on' : '' ?>">Alle parametre</a>
+    <?php if (!offentlig()): ?>
     <a href="?side=indstillinger" class="<?= $side === 'indstillinger' ? 'on' : '' ?>">Indstillinger</a>
+    <?php endif; ?>
   </nav>
 </header>
 
@@ -184,11 +193,13 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
 <?php if ($besked): ?>
   <div class="card <?= $besked['ok'] ? 'ok' : 'alarm' ?>"><?= h($besked['tekst']) ?></div>
 <?php endif; ?>
-<?php if (!$error && !$forbundet && $side !== 'indstillinger'): ?>
+<?php if (!$error && !$forbundet && $side !== 'indstillinger' && !offentlig()): ?>
   <div class="card alarm">Din varmepumpe er ikke forbundet endnu. <a href="?side=indstillinger">Forbind den med myUplink under Indstillinger</a>.</div>
 <?php endif; ?>
 <?php if ($error): ?>
   <div class="card alarm"><?= h($error) ?></div>
+<?php elseif ($side === 'indstillinger' && offentlig()): ?>
+  <div class="card">Indstillinger kræver login. <a href="login.php">Log ind</a></div>
 <?php elseif ($side === 'indstillinger'):
     $ind = indstillinger();
     $fejlMu = (string)meta_get('mu_fejl');
@@ -426,6 +437,9 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     foreach ($points as $id => $p) { $kfLabels['p:' . $id] = $p['name']; }
 ?>
 
+  <?php if (offentlig()): ?>
+  <style>.kf-toggle { display: none; }</style>
+  <?php else: ?>
   <section class="card" id="noegletal">
     <div class="row">
       <h2>Nøgletal på oversigten</h2>
@@ -444,6 +458,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     </div>
     <script type="application/json" id="kf-data"><?= json_encode(['selection' => $kfSel, 'default' => keyfig_default($points), 'labels' => $kfLabels], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
   </section>
+  <?php endif; ?>
 
   <div class="searchbar" role="search">
     <input type="search" id="filter" placeholder="Søg i parametre – navn, id, kategori eller værdi …" aria-label="Søg i parametre">
@@ -494,7 +509,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
   <section class="card keyfig">
     <div class="row">
       <h2>Nøgletal - tryk på tallet for at se grafen</h2>
-      <a class="hint" href="?side=alle#noegletal">Vælg nøgletal</a>
+      <?php if (!offentlig()): ?><a class="hint" href="?side=alle#noegletal">Vælg nøgletal</a><?php endif; ?>
     </div>
     <div class="tiles">
       <?php foreach ($tiles as $t): ?>

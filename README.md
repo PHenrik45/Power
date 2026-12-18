@@ -11,6 +11,7 @@ temperaturer, energi/effekt, drift & alarmer og ventilation med grafer.
 | `api.php` | JSON til graferne |
 | `collect.php` | Henter data fra myUplink → databasen for alle forbundne numre (kun cron, 404 via web) |
 | `myuplink.php` | Forbinder et nummer med brugerens egen myUplink-konto (OAuth) |
+| `login.php` / `visning.php` | Skifter mellem login og offentlig, skrivebeskyttet visning |
 | `lib/` | Fælles kode (DB, adgang, myUplink-klient) – giver 404 ved direkte kald |
 | `assets/` | CSS, JS og Chart.js (lokalt, ingen CDN) |
 | `config.example.php` | Skabelon til `config.php` (som **ikke** ligger i git) |
@@ -31,8 +32,14 @@ temperaturer, energi/effekt, drift & alarmer og ventilation med grafer.
 
 ## Brugere og adgang
 
-Adgangen styres af det fælles adgangssystem (`/Web/admin/adgang.php`). Hver side og `api.php`
-kræver en tilmeldt bruger, og **alle data læses og skrives kun for brugerens valgte nummer**
+**Offentlig visning:** Uden login vises nummer `offentligt_nummer` (standard 1) skrivebeskyttet:
+alle sider undtagen Indstillinger, uden mulighed for at gemme noget. Sæt `'offentligt_nummer' => 0`
+for at kræve login overalt. **Log ind** øverst (`login.php`) husker på enheden, at den skal bruge
+adgangssystemet; **Offentlig visning** (`visning.php`) skifter tilbage. Forbindelse til myUplink
+(`myuplink.php`) kræver altid login.
+
+Med login styres adgangen af det fælles adgangssystem (`/Web/admin/adgang.php`): siderne og `api.php`
+kalder `adgang_kraev()`, og **alle data læses og skrives kun for brugerens valgte nummer**
 (én husstand/varmepumpe pr. nummer). Har en bruger flere numre, skiftes der med vælgeren foroven.
 En admin uden valgt nummer ser kun en besked om at vælge et nummer.
 

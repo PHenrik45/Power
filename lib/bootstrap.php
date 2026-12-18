@@ -46,17 +46,46 @@ function bruger(): ?array
     return $GLOBALS['vp_bruger'] ?? null;
 }
 
-// --- Adgang: alle web-kald går gennem domænets fælles adgangssystem ---
+// --- Adgang ---
+// Uden login: offentlig, skrivebeskyttet visning af ét nummer ('offentligt_nummer', standard 1; 0 = slået fra).
+// Med login (cookien vp_login sat af login.php, eller en side der kræver login): domænets adgangssystem.
+// Cookien giver ingen adgang i sig selv – den vælger kun, at adgang_kraev() skal kaldes.
+const VP_LOGIN_COOKIE = 'vp_login';
+
+/** Er dette en anonym, skrivebeskyttet visning? */
+function offentlig(): bool
+{
+    return !empty($GLOBALS['vp_offentlig']);
+}
+
+/** Afviser skrivende handlinger i den offentlige visning. */
+function kraev_skriveadgang(): void
+{
+    if (offentlig()) {
+        http_response_code(403);
+        header('Content-Type: text/plain; charset=utf-8');
+        exit('Kun visning – log ind for at ændre');
+    }
+}
+
 if (!is_cli()) {
-    require dirname(__DIR__, 3) . '/Web/admin/adgang.php';
-    $GLOBALS['vp_bruger'] = adgang_kraev();
+    $offNr = (int)(cfg_find('offentligt_nummer') !== '' ? cfg_find('offentligt_nummer') : 1);
+    $login = !empty($GLOBALS['vp_kraev_login']) || ($_COOKIE[VP_LOGIN_COOKIE] ?? '') === '1' || $offNr <= 0;
+    if ($login) {
+        require dirname(__DIR__, 3) . '/Web/admin/adgang.php';
+        $GLOBALS['vp_bruger'] = adgang_kraev();
+        $n = $GLOBALS['vp_bruger']['nummer'] ?? null;
+        Nummer::set($n === null ? null : (int)$n);
+    } else {
+        $GLOBALS['vp_bruger'] = null;
+        $GLOBALS['vp_offentlig'] = true;
+        Nummer::set($offNr);
+    }
     if (session_status() === PHP_SESSION_NONE) {
         session_start();
     }
     header('Cache-Control: no-store');
-    $n = $GLOBALS['vp_bruger']['nummer'] ?? null;
-    Nummer::set($n === null ? null : (int)$n);
-    unset($n);
+    unset($n, $login, $offNr);
 }
 
 function cfg(?string $key = null)
