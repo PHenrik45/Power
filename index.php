@@ -4,7 +4,7 @@ require __DIR__ . '/lib/bootstrap.php'; // adgang_bruger(): brugerens nummer, el
 require __DIR__ . '/lib/Elpris.php';
 require __DIR__ . '/lib/MyUplink.php';
 
-$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'energilog', 'varmekreds', 'indstillinger', 'temperaturer', 'ventilation'], true) ? $_GET['side'] : 'oversigt';
+$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'energilog', 'historik', 'varmekreds', 'indstillinger', 'temperaturer', 'ventilation'], true) ? $_GET['side'] : 'oversigt';
 $error = null;
 $points = $members = $alarms = $history = [];
 $lastCollect = null;
@@ -174,6 +174,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     <a href="?side=energilog" class="<?= $side === 'energilog' ? 'on' : '' ?>">Energilog</a>
     <a href="?side=elpris" class="<?= $side === 'elpris' ? 'on' : '' ?>">Elpris</a>
     <a href="./" class="<?= $side === 'oversigt' ? 'on' : '' ?>">Oversigt</a>
+    <a href="?side=historik" class="<?= $side === 'historik' ? 'on' : '' ?>">Historik</a>
     <a href="?side=temperaturer" class="<?= $side === 'temperaturer' ? 'on' : '' ?>">Temperaturer</a>
     <a href="?side=ventilation" class="<?= $side === 'ventilation' ? 'on' : '' ?>">Ventilation</a>
     <a href="?side=varmekreds" class="<?= $side === 'varmekreds' ? 'on' : '' ?>">Varmekreds</a>
@@ -324,6 +325,111 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
         <br>* Målingerne startede <?= h(date('d-m-Y H:i', (int)$el['first'])) ?>. For perioder der begynder før, regnes fra tællerens start (0), ligesom appen gør for en ny varmepumpe.
       <?php endif; ?>
     </p>
+  </section>
+
+<?php elseif ($side === 'historik'):
+    $iDag = date('Y-m-d');
+    $dato = (string)($_GET['dato'] ?? '');
+    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $dato, $m) || !checkdate((int)$m[2], (int)$m[3], (int)$m[1]) || $dato > $iDag) {
+        $dato = date('Y-m-d', strtotime('yesterday'));
+    }
+    $t0 = strtotime($dato . ' 00:00');
+    $hFrom = strtotime('-365 days', $t0);
+    $hTo = min(strtotime('tomorrow'), strtotime('+120 days', $t0));
+    $dage = history_days($points, $hFrom, $hTo);
+    $dag = $dage[$dato] ?? null;
+    $cmp = history_compare($dage, $dato);
+    $cmpRows = array_map(fn($d) => $dage[$d], $cmp['dage']);
+    $gns = fn(string $k) => ($v = array_filter(array_column($cmpRows, $k), fn($x) => $x !== null)) ? array_sum($v) / count($v) : null;
+    $cmpUse = $gns('forbrug');
+    $forskel = $dag && $dag['forbrug'] !== null && $cmpUse ? ($dag['forbrug'] - $cmpUse) / $cmpUse * 100 : null;
+    $profil = [];
+    foreach ($cmpRows as $r) {
+        foreach ($r['timer_use'] as $g => $v) {
+            $profil[$g][] = $v;
+        }
+    }
+    $f = fn(?float $v, int $d = 1) => $v === null ? '–' : number_format($v, $d, ',', '.');
+    $forste = array_key_first(array_filter($dage, fn($r) => $r['forbrug'] !== null || $r['ude'] !== null));
+    $forrige = date('Y-m-d', strtotime('-1 day', $t0));
+    $naeste = date('Y-m-d', strtotime('+1 day', $t0));
+    $ugedag = ['søndag', 'mandag', 'tirsdag', 'onsdag', 'torsdag', 'fredag', 'lørdag'][(int)date('w', $t0)];
+    $udeId = outdoor_id($points);
+    $histData = [
+        'dato' => $dato,
+        'timer' => array_map(fn($g) => ['t' => $g, 'valgt' => isset($dag['timer_use'][$g]) ? round($dag['timer_use'][$g], 3) : null,
+            'sammen' => isset($profil[$g]) ? round(array_sum($profil[$g]) / count($profil[$g]), 3) : null], range(0, 23)),
+        'dage' => array_map(fn($r) => ['dato' => $r['dato'], 'forbrug' => $r['forbrug'] === null ? null : round($r['forbrug'], 2),
+            'ude' => $r['ude'] === null ? null : round($r['ude'], 1), 'valgt' => $r['dato'] === $dato],
+            array_values(array_merge($dag ? [$dag] : [], $cmpRows))),
+    ];
+    usort($histData['dage'], fn($a, $b) => strcmp($a['dato'], $b['dato']));
+?>
+  <section class="card historik">
+    <h2>Historik</h2>
+    <form class="hist-nav" method="get">
+      <input type="hidden" name="side" value="historik">
+      <?php if ($forste === null || $forrige >= $forste): ?><a class="btn" href="?side=historik&amp;dato=<?= h($forrige) ?>" aria-label="Forrige dag">‹</a><?php endif; ?>
+      <input type="date" name="dato" value="<?= h($dato) ?>" max="<?= h($iDag) ?>"<?= $forste ? ' min="' . h($forste) . '"' : '' ?> onchange="this.form.submit()">
+      <?php if ($naeste <= $iDag): ?><a class="btn" href="?side=historik&amp;dato=<?= h($naeste) ?>" aria-label="Næste dag">›</a><?php endif; ?>
+      <noscript><button type="submit">Vis</button></noscript>
+      <span class="hint"><?= h(ucfirst($ugedag) . ' ' . date('j/n Y', $t0)) ?></span>
+    </form>
+    <?php if (!$dag): ?>
+      <p class="hint">Der er ingen data for denne dag.</p>
+    <?php else: ?>
+      <?php if ($dato === $iDag): ?>
+        <p class="hint warn">Dagen er ikke slut endnu – tallene dækker <?= (int)$dag['timer'] ?> timer.</p>
+      <?php elseif (!$dag['hel']): ?>
+        <p class="hint warn">Der mangler data for en del af dagen (forbrug for <?= (int)$dag['timer'] ?> af 24 timer, udetemperatur for <?= (int)$dag['ude_n'] ?>).</p>
+      <?php endif; ?>
+      <div class="tiles">
+        <div class="tile"><div class="label">Energiforbrug</div><div class="value"><?= $f($dag['forbrug'], 2) ?> kWh</div></div>
+        <div class="tile"><div class="label">Gns. for <?= count($cmpRows) ?> sammenlignelige dage</div><div class="value"><?= $f($cmpUse, 2) ?> kWh</div></div>
+        <div class="tile"><div class="label">Forskel</div><div class="value <?= $forskel === null ? '' : ($forskel > 0 ? 'op' : 'ned') ?>"><?= $forskel === null ? '–' : ($forskel > 0 ? '+' : '') . $f($forskel, 0) . ' %' ?></div></div>
+        <div class="tile"><div class="label">Udetemperatur (gns.)</div><div class="value"><?= $f($dag['ude']) ?> °C</div></div>
+        <div class="tile"><div class="label">Energiproduktion</div><div class="value"><?= $f($dag['produktion'], 2) ?> kWh</div></div>
+        <div class="tile"><div class="label">COP</div><div class="value"><?= $f($dag['cop'], 2) ?></div></div>
+        <?php if ($dag['kr'] !== null): ?>
+        <div class="tile"><div class="label">Pris for el</div><div class="value"><?= $f($dag['kr'], 2) ?> kr</div></div>
+        <?php endif; ?>
+      </div>
+
+      <h3>Forbrug time for time</h3>
+      <div class="chart"><canvas id="hist-timer"></canvas></div>
+
+      <h3>Sammenlignelige dage</h3>
+      <?php if ($dag['ude'] === null): ?>
+        <p class="hint">Udetemperaturen mangler for dagen, så der kan ikke sammenlignes<?= $udeId === null ? ' – angiv id for udetemperaturen under Indstillinger' : '' ?>.</p>
+      <?php elseif (!$cmpRows): ?>
+        <p class="hint">Ingen hele dage med en gennemsnitlig udetemperatur inden for ±3 °C af <?= $f($dag['ude']) ?> °C.</p>
+      <?php else: ?>
+        <p class="hint">De <?= count($cmpRows) ?> seneste hele dage med en gennemsnitlig udetemperatur inden for ±<?= $f($cmp['tol'], 0) ?> °C af <?= $f($dag['ude']) ?> °C<?= count($cmpRows) < 10 ? ' (der findes ikke flere)' : '' ?>.</p>
+        <div class="chart"><canvas id="hist-dage"></canvas></div>
+        <div class="table-wrap">
+        <table class="hist-tabel">
+          <thead><tr><th>Dag</th><th>Ude °C</th><th>Forbrug kWh</th><th>Produktion kWh</th><th>COP</th><th>Pris kr</th></tr></thead>
+          <tbody>
+          <?php foreach (array_merge([$dag], $cmpRows) as $i => $r): ?>
+            <tr class="<?= $i === 0 ? 'valgt' : '' ?>">
+              <td><?php if ($i === 0): ?><?= h(date('d-m-Y', strtotime($r['dato']))) ?> (valgt)<?php else: ?><a href="?side=historik&amp;dato=<?= h($r['dato']) ?>"><?= h(date('d-m-Y', strtotime($r['dato']))) ?></a><?php endif; ?></td>
+              <td><?= $f($r['ude']) ?></td>
+              <td><?= $f($r['forbrug'], 2) ?></td>
+              <td><?= $f($r['produktion'], 2) ?></td>
+              <td><?= $f($r['cop'], 2) ?></td>
+              <td><?= $f($r['kr'], 2) ?></td>
+            </tr>
+          <?php endforeach; ?>
+          <?php if (count($cmpRows) > 1): ?>
+            <tr class="sum"><td>Gns. sammenlignelige</td><td><?= $f($gns('ude')) ?></td><td><?= $f($cmpUse, 2) ?></td><td><?= $f($gns('produktion'), 2) ?></td><td><?= $f($gns('cop'), 2) ?></td><td><?= $f($gns('kr'), 2) ?></td></tr>
+          <?php endif; ?>
+          </tbody>
+        </table>
+        </div>
+      <?php endif; ?>
+      <p class="hint">Udetemperatur: <?= $udeId !== null ? h($points[$udeId]['name'] . " ($udeId)") : 'ikke fundet' ?>. Forbruget beregnes som på Energilog; dage ældre end de rå målinger regnes fra de samlede tællere (hele kWh).</p>
+      <script type="application/json" id="hist-data"><?= json_encode($histData, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script>
+    <?php endif; ?>
   </section>
 
 <?php elseif ($side === 'elpris'):

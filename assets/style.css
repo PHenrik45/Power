@@ -183,3 +183,19 @@ td.center { text-align: center; }
 .tile.toggle.on { border-color: var(--c, var(--accent)); opacity: 1; }
 .tile.toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .chart[hidden] { display: none; }
+
+/* Historik */
+.hist-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.hist-nav .btn {
+  display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 6px;
+  border: 1px solid var(--grid); background: var(--card); color: var(--text); text-decoration: none; font-size: 18px;
+}
+.hist-nav input[type=date] {
+  font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--grid); background: var(--card); color: var(--text);
+}
+.historik .value.op { color: var(--warn); }
+.historik .value.ned { color: #1ea672; }
+.table-wrap { overflow-x: auto; }
+.hist-tabel td:not(:first-child), .hist-tabel th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hist-tabel tr.valgt td { font-weight: 600; }
+.hist-tabel tr.sum td { color: var(--muted); border-bottom: 0; }

@@ -377,6 +377,7 @@
   initVarmekreds();
   var energyCanvas = document.getElementById('energy-chart');
   if (energyCanvas) initEnergy(energyCanvas);
+  initHistorik();
   // Genindlæs siden hvert 5. minut, så kort og alarmer også opdateres
   setTimeout(function () { location.reload(); }, 5 * 60 * 1000);
 
@@ -756,5 +757,71 @@
     document.getElementById('e-prev').addEventListener('click', function () { offset--; load(); });
     document.getElementById('e-next').addEventListener('click', function () { offset++; load(); });
     load();
+  }
+  function initHistorik() {
+    var el = document.getElementById('hist-data');
+    if (!el) return;
+    var j = JSON.parse(el.textContent);
+    function n(v, d) { return v === null || v === undefined ? '–' : v.toLocaleString('da-DK', { minimumFractionDigits: d, maximumFractionDigits: d }); }
+    function dk(d) { var p = d.split('-'); return +p[2] + '/' + +p[1]; }
+    var c1 = document.getElementById('hist-timer');
+    if (c1) {
+      makeChart(c1, 'hist-timer', {
+        type: 'bar',
+        data: {
+          labels: j.timer.map(function (r) { return (r.t < 10 ? '0' : '') + r.t; }),
+          datasets: [
+            { type: 'bar', label: 'Valgt dag (kWh)', data: j.timer.map(function (r) { return r.valgt; }), backgroundColor: '#2a78d6', order: 2 },
+            { type: 'line', label: 'Gns. sammenlignelige dage (kWh)', data: j.timer.map(function (r) { return r.sammen; }),
+              borderColor: '#e8743b', backgroundColor: '#e8743b', borderWidth: 2, pointRadius: 2, tension: 0.25, spanGaps: true, order: 1 },
+          ],
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: false,
+          interaction: { mode: 'index', intersect: false },
+          scales: { x: { grid: { display: false }, title: { display: true, text: 'Time' } }, y: { beginAtZero: true, title: { display: true, text: 'kWh' } } },
+          plugins: {
+            legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } },
+            tooltip: { callbacks: { title: function (c) { return 'Kl. ' + c[0].label; }, label: function (c) { return c.dataset.label + ': ' + n(c.parsed.y, 2); } } },
+          },
+        },
+      });
+    }
+    var c2 = document.getElementById('hist-dage');
+    if (c2) {
+      makeChart(c2, 'hist-dage', {
+        type: 'bar',
+        data: {
+          labels: j.dage.map(function (r) { return dk(r.dato); }),
+          datasets: [
+            { type: 'bar', label: 'Forbrug (kWh)', data: j.dage.map(function (r) { return r.forbrug; }), yAxisID: 'kwh', order: 2,
+              backgroundColor: j.dage.map(function (r) { return r.valgt ? '#2a78d6' : 'rgba(42,120,214,.35)'; }) },
+            { type: 'line', label: 'Udetemperatur (°C)', data: j.dage.map(function (r) { return r.ude; }), yAxisID: 'ude', order: 1,
+              borderColor: '#1ea672', backgroundColor: '#1ea672', borderWidth: 2, pointRadius: 3, tension: 0.25, spanGaps: true },
+          ],
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: false,
+          interaction: { mode: 'index', intersect: false },
+          onClick: function (e, els) {
+            if (!els.length) return;
+            var r = j.dage[els[0].index];
+            if (!r.valgt) location.href = '?side=historik&dato=' + r.dato;
+          },
+          scales: {
+            x: { grid: { display: false } },
+            kwh: { type: 'linear', axis: 'y', position: 'left', beginAtZero: true, title: { display: true, text: 'kWh' } },
+            ude: { type: 'linear', axis: 'y', position: 'right', grace: '20%', title: { display: true, text: '°C' }, grid: { display: false } },
+          },
+          plugins: {
+            legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } },
+            tooltip: { callbacks: {
+              title: function (c) { var r = j.dage[c[0].dataIndex]; return r.dato.split('-').reverse().join('-') + (r.valgt ? ' (valgt)' : ''); },
+              label: function (c) { return c.dataset.label + ': ' + n(c.parsed.y, c.dataset.yAxisID === 'ude' ? 1 : 2); },
+            } },
+          },
+        },
+      });
+    }
   }
 })();
