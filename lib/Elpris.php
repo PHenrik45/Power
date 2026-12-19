@@ -1519,3 +1519,104 @@ function heating_circuit_ids(array $points): array
     ];
 }
 
+
+/** Id for udetemperaturen (BT1) – samme valg som nøgletallene. */
+function outdoor_id(array $points): ?int
+{
+    return find_point($points, 'ude_id', '/\bBT1\b|^ude|udetemp|outdoor/iu', ['°C']);
+}
+
+/**
+ * Døgn for døgn i [from, to): gennemsnitlig udetemperatur, forbrug, produktion, pris
+ * og forbruget time for time. Nøglen er den lokale dato (Y-m-d).
+ */
+function history_days(array $points, int $from, int $to): array
+{
+    $days = [];
+    $day = function (int $h) use (&$days): array {
+        $d = date('Y-m-d', $h);
+        $days[$d] ??= ['dato' => $d, 'ude_sum' => 0.0, 'ude_n' => 0, 'forbrug' => null, 'produktion' => null,
+            'kr' => null, 'timer' => 0, 'timer_use' => []];
+        return [$d];
+    };
+
+    $ude = outdoor_id($points);
+    if ($ude !== null) {
+        $st = db()->prepare('SELECT hour_ts, avg_value FROM ' . t('Hourly') . ' WHERE nummer = ? AND parameter_id = ? AND hour_ts >= ? AND hour_ts < ?');
+        $st->execute([nummer(), $ude, $from, $to]);
+        foreach ($st as $r) {
+            [$d] = $day((int)$r['hour_ts']);
+            $days[$d]['ude_sum'] += (float)$r['avg_value'];
+            $days[$d]['ude_n']++;
+        }
+    }
+
+    $priser = [];
+    $st = db()->prepare('SELECT hour_ts, total FROM ' . t('Prices') . ' WHERE nummer = ? AND hour_ts >= ? AND hour_ts < ?');
+    $st->execute([nummer(), $from, $to]);
+    foreach ($st as $r) {
+        $priser[(int)$r['hour_ts']] = (float)$r['total'];
+    }
+
+    foreach (energy_hourly('use', $points, $from, $to) as $h => $kwh) {
+        [$d] = $day($h);
+        $days[$d]['forbrug'] = ($days[$d]['forbrug'] ?? 0.0) + $kwh;
+        $days[$d]['timer']++;
+        $days[$d]['timer_use'][(int)date('G', $h)] = ($days[$d]['timer_use'][(int)date('G', $h)] ?? 0.0) + $kwh;
+        if (isset($priser[$h])) {
+            $days[$d]['kr'] = ($days[$d]['kr'] ?? 0.0) + $kwh * $priser[$h];
+        }
+    }
+    foreach (energy_hourly('prod', $points, $from, $to) as $h => $kwh) {
+        [$d] = $day($h);
+        $days[$d]['produktion'] = ($days[$d]['produktion'] ?? 0.0) + $kwh;
+    }
+
+    foreach ($days as &$r) {
+        $r['ude'] = $r['ude_n'] ? $r['ude_sum'] / $r['ude_n'] : null;
+        $r['cop'] = ($r['forbrug'] ?? 0) > 0.05 && $r['produktion'] !== null ? $r['produktion'] / $r['forbrug'] : null;
+        // Et helt døgn: forbrug for (næsten) alle timer og udetemperatur for de fleste
+        $r['hel'] = $r['timer'] >= 22 && $r['ude_n'] >= 20;
+        unset($r['ude_sum']);
+    }
+    unset($r);
+    ksort($days);
+    return $days;
+}
+
+/**
+ * De $antal seneste hele døgn (før den valgte dag) med omtrent samme gennemsnitlige
+ * udetemperatur. Tolerancen udvides fra ±1 til ±3 °C, til der er nok dage; mangler der
+ * stadig, bruges også dage efter den valgte dag.
+ */
+function history_compare(array $days, string $dato, int $antal = 10): array
+{
+    $ref = $days[$dato]['ude'] ?? null;
+    if ($ref === null) {
+        return ['tol' => null, 'dage' => []];
+    }
+    $valgt = [];
+    $tol = 1.0;
+    foreach ([1.0, 2.0, 3.0] as $tol) {
+        $foer = $efter = [];
+        foreach ($days as $d => $r) {
+            if ($d === $dato || !$r['hel'] || abs($r['ude'] - $ref) > $tol + 1e-9) {
+                continue;
+            }
+            if ($d < $dato) {
+                $foer[] = $d;
+            } else {
+                $efter[] = $d;
+            }
+        }
+        $valgt = array_slice(array_reverse($foer), 0, $antal);
+        if (count($valgt) < $antal) {
+            $valgt = array_merge($valgt, array_slice($efter, 0, $antal - count($valgt)));
+        }
+        if (count($valgt) >= $antal) {
+            break;
+        }
+    }
+    rsort($valgt);
+    return ['tol' => $tol, 'dage' => $valgt];
+}
