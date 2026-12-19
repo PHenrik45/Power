@@ -11,7 +11,6 @@ temperaturer, energi/effekt, drift & alarmer og ventilation med grafer.
 | `api.php` | JSON til graferne |
 | `collect.php` | Henter data fra myUplink → databasen for alle forbundne numre (kun cron, 404 via web) |
 | `myuplink.php` | Forbinder et nummer med brugerens egen myUplink-konto (OAuth) |
-| `login.php` / `visning.php` | Skifter mellem login og offentlig, skrivebeskyttet visning |
 | `lib/` | Fælles kode (DB, adgang, myUplink-klient) – giver 404 ved direkte kald |
 | `assets/` | CSS, JS og Chart.js (lokalt, ingen CDN) |
 | `config.example.php` | Skabelon til `config.php` (som **ikke** ligger i git) |
@@ -32,25 +31,21 @@ temperaturer, energi/effekt, drift & alarmer og ventilation med grafer.
 
 ## Brugere og adgang
 
-**Offentlig visning:** Uden login vises nummer `offentligt_nummer` (standard 1) skrivebeskyttet:
-alle sider undtagen Indstillinger, uden mulighed for at gemme noget. Sæt `'offentligt_nummer' => 0`
-for at kræve login overalt. Er enheden tilmeldt adgangssystemet (dets enhedscookie `AUTH_COOKIE`
-findes), logges man automatisk ind. **Offentlig visning** (`visning.php`) viser siden som gæst på
-enheden; **Log ind** (`login.php`) skifter tilbage. Forbindelse til myUplink (`myuplink.php`)
-kræver altid login. Bemærk: en tilmeldt enhed uden adgang til projektet får adgangssystemets
-"Ingen adgang"-side i stedet for den offentlige visning.
+**Offentlig visning:** Siderne og `api.php` bruger `adgang_bruger()`. Har brugeren adgang til projektet,
+vises brugerens nummer. Ellers (ukendt enhed eller ingen adgang) vises nummer `offentligt_nummer`
+(standard 1) skrivebeskyttet: alle sider undtagen Indstillinger, uden mulighed for at gemme noget.
+Sæt `'offentligt_nummer' => 0` for at kræve adgang overalt. `myuplink.php` kræver altid adgang (`adgang_kraev()`).
 
-Med login styres adgangen af det fælles adgangssystem (`/Web/admin/adgang.php`): siderne og `api.php`
-kalder `adgang_kraev()`, og **alle data læses og skrives kun for brugerens valgte nummer**
-(én husstand/varmepumpe pr. nummer). Har en bruger flere numre, skiftes der med vælgeren foroven.
-En admin uden valgt nummer ser kun en besked om at vælge et nummer.
+Med adgang gælder: **alle data læses og skrives kun for brugerens valgte nummer**
+(én husstand/varmepumpe pr. nummer). Admin uden valgt nummer ser kun en besked om at vælge et nummer.
+
+**Menu:** Den fælles menu fra adgangssystemet (`adgang_dropdown()`) står øverst til højre på alle sider:
+hvem der er logget ind, valg af nummer, projekter, Admin og Enhed. Ukendte enheder ser ingen menu.
+Projektet bestemmer kun ikonet og placeringen (`.projekt-menu` i `assets/style.css`).
 
 **Giv en bruger adgang:** admin-siden → projektet → fanen **Adgang** → vælg bruger og nummer.
 
-**Projektmenu:** Menuikonet øverst til højre (når man er logget ind) åbner en liste med de projekter, brugeren har adgang til,
-fra `adgang_projekter()` – plus brugerens navn og et link **Enhed** til `/Web/admin/tilmeld.php`.
-Menuen skjules, hvis der kun er ét projekt. Menunavnet sættes i admin under projektets
-**Indstillinger → Beskrivelse**.
+Menunavnet sættes i admin under projektets **Indstillinger → Beskrivelse**.
 
 **Forbind varmepumpen:** brugeren åbner **Indstillinger** → *Forbind med myUplink*, logger ind hos
 myUplink og giver siden læseadgang (READSYSTEM). Siden gemmer kun et krypteret refresh-token –

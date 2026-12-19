@@ -47,11 +47,10 @@ function bruger(): ?array
 }
 
 // --- Adgang ---
-// Er enheden tilmeldt adgangssystemet (dets enhedscookie findes), bruges det automatisk: adgang_kraev().
-// Ellers: offentlig, skrivebeskyttet visning af ét nummer ('offentligt_nummer', standard 1; 0 = slået fra).
-// Cookien vp_login: '1' = brug altid adgangssystemet (login.php), '0' = vis som gæst (visning.php).
-// Cookierne giver ingen adgang i sig selv – de vælger kun, om adgang_kraev() skal kaldes.
-const VP_LOGIN_COOKIE = 'vp_login';
+// Sider der også må ses uden adgang bruger adgang_bruger(): har brugeren adgang til projektet, vises
+// brugerens nummer; ellers (ukendt enhed eller ingen adgang) en offentlig, skrivebeskyttet visning af
+// 'offentligt_nummer' (standard 1; 0 = slået fra, så kræves adgang overalt).
+// Sider der kræver adgang sætter $GLOBALS['vp_kraev_login'] = true og bruger adgang_kraev().
 
 /** Er dette en anonym, skrivebeskyttet visning? */
 function offentlig(): bool
@@ -71,14 +70,11 @@ function kraev_skriveadgang(): void
 
 if (!is_cli()) {
     require dirname(__DIR__, 3) . '/Web/admin/adgang.php';
-    $offNr  = (int)(cfg_find('offentligt_nummer') !== '' ? cfg_find('offentligt_nummer') : 1);
-    $valg   = (string)($_COOKIE[VP_LOGIN_COOKIE] ?? '');
-    $enhed  = defined('AUTH_COOKIE') && !empty($_COOKIE[AUTH_COOKIE]);
-    $login  = !empty($GLOBALS['vp_kraev_login']) || $offNr <= 0 || $valg === '1' || ($enhed && $valg !== '0');
-    if ($login) {
-        $GLOBALS['vp_bruger'] = adgang_kraev();
-        $n = $GLOBALS['vp_bruger']['nummer'] ?? null;
-        Nummer::set($n === null ? null : (int)$n);
+    $offNr = (int)(cfg_find('offentligt_nummer') !== '' ? cfg_find('offentligt_nummer') : 1);
+    $b = !empty($GLOBALS['vp_kraev_login']) || $offNr <= 0 ? adgang_kraev() : adgang_bruger();
+    if ($b !== null && !empty($b['har_adgang'])) {
+        $GLOBALS['vp_bruger'] = $b;
+        Nummer::set($b['nummer'] === null ? null : (int)$b['nummer']);
     } else {
         $GLOBALS['vp_bruger'] = null;
         $GLOBALS['vp_offentlig'] = true;
@@ -88,7 +84,7 @@ if (!is_cli()) {
         session_start();
     }
     header('Cache-Control: no-store');
-    unset($n, $login, $offNr, $valg, $enhed);
+    unset($b, $offNr);
 }
 
 function cfg(?string $key = null)

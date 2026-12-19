@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require __DIR__ . '/lib/bootstrap.php'; // kræver adgang (adgang_kraev) og vælger nummer
+require __DIR__ . '/lib/bootstrap.php'; // adgang_bruger(): brugerens nummer, ellers offentlig visning
 require __DIR__ . '/lib/Elpris.php';
 require __DIR__ . '/lib/MyUplink.php';
 
@@ -45,7 +45,7 @@ const INDSTILLING_FELTER = [
 ];
 
 if (Nummer::get() === null) {
-    $error = 'Vælg et nummer i vælgeren foroven for at se data.';
+    $error = 'Vælg et nummer i menuen øverst til højre for at se data.';
 } else {
     // Gem indstillinger (POST → redirect, så en genindlæsning ikke sender formularen igen)
     if ($side === 'indstillinger' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
@@ -150,27 +150,6 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
 <link rel="stylesheet" href="<?= asset('assets/style.css') ?>">
 </head>
 <body>
-<?php
-// Projektmenu fra adgangssystemet (kun efter adgang_kraev(), dvs. når man er logget ind)
-$projekter = !offentlig() && function_exists('adgang_projekter') ? adgang_projekter() : [];
-$b = bruger();
-?>
-<?php if (!offentlig()): ?>
-<details class="projektmenu">
-  <summary aria-label="Projektmenu" title="Projekter"><span class="ikon" aria-hidden="true"></span></summary>
-  <div class="dropdown">
-    <?php if ($b): ?><div class="bruger"><?= h((string)$b['navn']) ?></div><?php endif; ?>
-    <?php if (count($projekter) > 1): ?>
-    <nav aria-label="Projekter"><ul>
-      <?php foreach ($projekter as $p): ?>
-        <li<?= !empty($p['aktiv']) ? ' class="aktiv"' : '' ?>><a href="<?= htmlspecialchars((string)$p['url'], ENT_QUOTES) ?>"<?= !empty($p['aktiv']) ? ' aria-current="page"' : '' ?> title="<?= htmlspecialchars((string)($p['beskrivelse'] ?? ''), ENT_QUOTES) ?>"><?= htmlspecialchars((string)$p['titel'], ENT_QUOTES) ?></a></li>
-      <?php endforeach; ?>
-    </ul></nav>
-    <?php endif; ?>
-    <a class="enhed" href="/Web/admin/tilmeld.php">Enhed</a>
-  </div>
-</details>
-<?php endif; ?>
 <header class="top">
   <div>
     <h1><?= h($deviceName) ?></h1>
@@ -189,13 +168,8 @@ $b = bruger();
     </p>
     <?php endif; ?>
   </div>
-  <div class="adgang">
-    <?php if (offentlig()): ?>
-      <span class="hint">Kun visning</span> <a href="login.php">Log ind</a>
-    <?php else: ?>
-      <?= adgang_vaelger() ?> <a class="hint" href="visning.php" title="Vis siden som gæst (skrivebeskyttet) på denne enhed">Offentlig visning</a>
-    <?php endif; ?>
-  </div>
+  <?php if (offentlig()): ?><span class="hint kun-visning">Kun visning</span><?php endif; ?>
+  <?= adgang_dropdown('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>', 'projekt-menu') ?>
   <nav>
     <a href="?side=energilog" class="<?= $side === 'energilog' ? 'on' : '' ?>">Energilog</a>
     <a href="?side=elpris" class="<?= $side === 'elpris' ? 'on' : '' ?>">Elpris</a>
@@ -220,7 +194,7 @@ $b = bruger();
 <?php if ($error): ?>
   <div class="card alarm"><?= h($error) ?></div>
 <?php elseif ($side === 'indstillinger' && offentlig()): ?>
-  <div class="card">Indstillinger kræver login. <a href="login.php">Log ind</a></div>
+  <div class="card">Indstillinger kræver adgang til projektet.</div>
 <?php elseif ($side === 'indstillinger'):
     $ind = indstillinger();
     $fejlMu = (string)meta_get('mu_fejl');
