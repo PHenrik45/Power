@@ -169,36 +169,13 @@ td.center { text-align: center; }
   font: inherit; padding: 8px 16px; border-radius: 6px; cursor: pointer;
   border: 1px solid var(--accent); background: var(--accent); color: #fff;
 }
-.adgang form { margin: 0; }
-.adgang select { font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--grid); background: var(--bg); color: var(--text); }
 
-/* Projektmenu (fra adgangssystemet): ikon øverst til højre med dropdown */
-.top { padding-right: 72px; }
-.projektmenu { position: absolute; top: 14px; right: 16px; z-index: 50; }
-.projektmenu summary {
-  list-style: none; cursor: pointer; width: 40px; height: 40px; border-radius: 8px;
-  display: grid; place-items: center; border: 1px solid var(--grid); background: var(--card);
-}
-.projektmenu summary::-webkit-details-marker { display: none; }
-.projektmenu summary:hover, .projektmenu[open] summary { background: var(--bg); }
-.projektmenu .ikon, .projektmenu .ikon::before, .projektmenu .ikon::after {
-  display: block; width: 18px; height: 2px; background: var(--text); border-radius: 1px; position: relative; content: "";
-}
-.projektmenu .ikon::before { position: absolute; top: -6px; }
-.projektmenu .ikon::after { position: absolute; top: 6px; }
-.projektmenu .dropdown {
-  position: absolute; right: 0; top: 46px; min-width: 220px; max-width: calc(100vw - 32px);
-  max-height: 70vh; overflow-y: auto; background: var(--card); border: 1px solid var(--grid);
-  border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .15); padding: 6px; font-size: 14px;
-}
-.projektmenu .bruger { padding: 8px 10px; color: var(--muted); font-size: 13px; border-bottom: 1px solid var(--grid); margin-bottom: 4px; }
-.projektmenu ul { list-style: none; margin: 0; padding: 0; }
-.projektmenu li a, .projektmenu a.enhed {
-  display: block; padding: 8px 10px; border-radius: 6px; color: var(--text); text-decoration: none;
-}
-.projektmenu li a:hover, .projektmenu a.enhed:hover { background: var(--bg); }
-.projektmenu li.aktiv a { font-weight: 600; background: var(--bg); }
-.projektmenu a.enhed { color: var(--accent); border-top: 1px solid var(--grid); margin-top: 4px; }
+/* Fælles menu fra adgangssystemet (adgang_dropdown): kun ikon og placering styles her */
+.top { position: relative; padding-right: 72px; }
+.projekt-menu { position: absolute; top: 10px; right: 12px; }
+.projekt-menu .adgang-ikon { display: flex; color: var(--text); }
+.projekt-menu .adgang-ikon svg { width: 24px; height: 24px; }
+.kun-visning { position: absolute; top: 22px; right: 64px; }
 
 /* Fliser der slår kurver til og fra (Temperaturer, Ventilation) */
 .tile.toggle { cursor: pointer; border: 2px solid transparent; transition: border-color .15s, opacity .15s; opacity: .6; user-select: none; }

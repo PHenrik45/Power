@@ -5,7 +5,7 @@
  *   api.php?ids=...&range=30d&mode=daily   (døgnforbrug for tællere, fx kWh)
  */
 declare(strict_types=1);
-require __DIR__ . '/lib/bootstrap.php'; // kræver adgang (adgang_kraev) og sætter nummeret
+require __DIR__ . '/lib/bootstrap.php'; // adgang_bruger(): brugerens nummer, ellers offentlig visning
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
