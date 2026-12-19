@@ -118,7 +118,7 @@ if (Nummer::get() === null) {
 }
 
 /** Graf-konfiguration pr. sektion: linjer (målinger) og evt. døgnforbrug (kWh-tællere). */
-function chart_ids(array $ids, array $points): array
+function chart_ids(array $ids, array $points, int $maxLine = 8): array
 {
     $line = $daily = $enum = [];
     foreach ($ids as $id) {
@@ -136,7 +136,7 @@ function chart_ids(array $ids, array $points): array
             $line[] = $id;
         }
     }
-    return ['line' => array_slice($line, 0, 8), 'daily' => array_slice($daily, 0, 4), 'enum' => array_slice($enum, 0, 6)];
+    return ['line' => array_slice($line, 0, $maxLine), 'daily' => array_slice($daily, 0, 4), 'enum' => array_slice($enum, 0, 6)];
 }
 
 $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
@@ -600,7 +600,16 @@ $b = bruger();
   <?php   endif;
           continue;
       endif;
-      $charts = chart_ids($ids, $points);
+      // Egen side (temperaturer, ventilation): fliserne slår kurverne til og fra
+      $toggle = $side !== 'oversigt';
+      $charts = chart_ids($ids, $points, $toggle ? 20 : 8);
+      $chartIds = array_merge($charts['line'], $charts['enum']);
+      $default = $chartIds;
+      if ($sec === 'ventilation') {
+          // Fra start: kun hastighed og afkastluft
+          $default = array_values(array_filter($chartIds, fn($id) =>
+              (bool)preg_match('/hastighed|speed|afkast|exhaust/iu', str_replace("\u{AD}", '', $points[$id]['name']))));
+      }
       if (!$rangesShown):
           $rangesShown = true;
   ?>
@@ -608,15 +617,15 @@ $b = bruger();
     <?php foreach (['24h' => '24 timer', '7d' => '7 dage', '30d' => '30 dage', '1y' => '1 år'] as $k => $label): ?>
       <button type="button" data-range="<?= $k ?>" class="<?= $k === '24h' ? 'on' : '' ?>"><?= $label ?></button>
     <?php endforeach; ?>
-    <span class="hint legend-hint">Klik på en kurves navn under en graf for at slå den til eller fra.</span>
+    <span class="hint legend-hint"><?= $toggle ? 'Tryk på en flise for at vise eller skjule dens kurve.' : 'Klik på en kurves navn under en graf for at slå den til eller fra.' ?></span>
   </div>
 
   <?php endif; ?>
-  <section class="card">
+  <section class="card"<?= $toggle ? ' data-toggle="' . h($sec) . '" data-default="' . h(implode(',', $default)) . '"' : '' ?>>
     <h2><?= h(sections()[$sec]['titel']) ?></h2>
     <div class="tiles">
-      <?php foreach ($ids as $id): $p = $points[$id]; ?>
-        <div class="tile" title="Id <?= (int)$id ?>">
+      <?php foreach ($ids as $id): $p = $points[$id]; $tg = $toggle && in_array($id, $chartIds, true); ?>
+        <div class="tile<?= $tg ? ' toggle' : '' ?>" title="Id <?= (int)$id ?><?= $tg ? ' · tryk for at vise/skjule kurven' : '' ?>"<?= $tg ? ' data-pid="' . (int)$id . '" role="button" tabindex="0" aria-pressed="false"' : '' ?>>
           <div class="label"><?= h($p['name']) ?></div>
           <div class="value"><?= h(point_display($p)) ?></div>
         </div>
@@ -626,7 +635,7 @@ $b = bruger();
       <div class="chart"><canvas data-ids="<?= h(implode(',', $charts['line'])) ?>"></canvas></div>
     <?php endif; ?>
     <?php foreach ($charts['enum'] as $eid): ?>
-      <div class="chart enum"><canvas data-ids="<?= (int)$eid ?>"></canvas></div>
+      <div class="chart enum"<?= $toggle ? ' data-enum-pid="' . (int)$eid . '"' : '' ?>><canvas data-ids="<?= (int)$eid ?>"></canvas></div>
     <?php endforeach; ?>
     <?php if ($charts['daily']): ?>
       <h3>Forbrug pr. døgn</h3>

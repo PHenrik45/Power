@@ -223,6 +223,7 @@
           var color = palette[i % palette.length];
           return {
             label: s.name + (s.unit && !s.enum ? ' (' + s.unit + ')' : ''),
+            pid: String(s.id),
             unit: s.unit,
             enumText: s.enum ? enumMap(s.enum) : null,
             data: s.data.map(function (p) { return { x: p[0], y: p[1] }; }),
@@ -298,12 +299,72 @@
 
         if (canvas._chart) canvas._chart.destroy();
         canvas.parentNode.removeAttribute('data-error');
-        canvas._chart = makeChart(canvas, 'graf:' + ids + (daily ? ':dag' : ''), cfg);
+        var tg = canvas.closest('[data-toggle]');
+        if (tg && !canvas.parentNode.hasAttribute('data-enum-pid')) {
+          // Kurverne styres af fliserne: ingen forklaring under grafen, akser kun for synlige kurver
+          var vis = toggleState(tg);
+          datasets.forEach(function (ds) { ds.hidden = vis.indexOf(ds.pid) === -1; });
+          cfg.options.plugins.legend.display = false;
+          Object.keys(scales).forEach(function (k) { if (k !== 'x' && scales[k].display) scales[k].display = 'auto'; });
+          canvas._chart = new Chart(canvas, cfg);
+          applyToggle(tg);
+        } else {
+          canvas._chart = makeChart(canvas, 'graf:' + ids + (daily ? ':dag' : ''), cfg);
+          if (tg) applyToggle(tg);
+        }
       })
       .catch(function () {
         canvas.parentNode.setAttribute('data-error', 'Kunne ikke hente grafdata');
       });
   }
+
+  // --- Fliser der slår kurver til og fra (Temperaturer, Ventilation) – valget huskes pr. side ---
+  function toggleState(sec) {
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem('vp-vis:' + sec.dataset.toggle) || 'null'); } catch (e) {}
+    if (Array.isArray(saved)) return saved;
+    return (sec.dataset.default || '').split(',').filter(Boolean);
+  }
+  function applyToggle(sec) {
+    var vis = toggleState(sec);
+    // Flisens kant får kurvens farve, så man kan se hvilken kurve der er hvilken
+    sec.querySelectorAll('.chart canvas').forEach(function (c) {
+      if (!c._chart) return;
+      c._chart.data.datasets.forEach(function (ds) {
+        var t = sec.querySelector('.tile.toggle[data-pid="' + ds.pid + '"]');
+        if (t) t.style.setProperty('--c', ds.borderColor);
+      });
+    });
+    sec.querySelectorAll('.tile.toggle').forEach(function (t) {
+      var on = vis.indexOf(t.dataset.pid) !== -1;
+      t.classList.toggle('on', on);
+      t.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    sec.querySelectorAll('[data-enum-pid]').forEach(function (d) {
+      d.hidden = vis.indexOf(d.dataset.enumPid) === -1;
+      if (!d.hidden) { var c = d.querySelector('canvas'); if (c._chart) c._chart.resize(); }
+    });
+    sec.querySelectorAll('.chart:not([data-enum-pid]) canvas').forEach(function (c) {
+      var ch = c._chart;
+      if (!ch) return;
+      ch.data.datasets.forEach(function (ds, i) { ch.setDatasetVisibility(i, vis.indexOf(ds.pid) !== -1); });
+      ch.update();
+      c.parentNode.hidden = !ch.data.datasets.some(function (ds) { return vis.indexOf(ds.pid) !== -1; });
+    });
+  }
+  document.querySelectorAll('[data-toggle]').forEach(function (sec) {
+    var flip = function (t) {
+      var vis = toggleState(sec), i = vis.indexOf(t.dataset.pid);
+      if (i === -1) vis.push(t.dataset.pid); else vis.splice(i, 1);
+      try { localStorage.setItem('vp-vis:' + sec.dataset.toggle, JSON.stringify(vis)); } catch (e) {}
+      applyToggle(sec);
+    };
+    sec.querySelectorAll('.tile.toggle').forEach(function (t) {
+      t.addEventListener('click', function () { flip(t); });
+      t.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(t); } });
+    });
+    applyToggle(sec);
+  });
 
   var current = '24h';
   function loadAll() {
