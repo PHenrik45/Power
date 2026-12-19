@@ -378,6 +378,7 @@
   var energyCanvas = document.getElementById('energy-chart');
   if (energyCanvas) initEnergy(energyCanvas);
   initHistorik();
+  initGulvvarme();
   // Genindlæs siden hvert 5. minut, så kort og alarmer også opdateres
   setTimeout(function () { location.reload(); }, 5 * 60 * 1000);
 
@@ -823,5 +824,71 @@
         },
       });
     }
+  }
+  function initGulvvarme() {
+    var el = document.getElementById('gulv-data');
+    if (!el) return;
+    var j = JSON.parse(el.textContent);
+    function n(v, d) { return v === null || v === undefined ? '–' : v.toLocaleString('da-DK', { minimumFractionDigits: d, maximumFractionDigits: d }); }
+    function kort(navn) { return navn.replace(/\s+udgang\s+\d+$/i, ''); }
+    var skjult = {};
+    try { skjult = JSON.parse(localStorage.getItem('vp-gulv-skjul') || '{}') || {}; } catch (e) {}
+    var unit = j.spand >= 3600 ? 'day' : 'hour';
+    var tempChart = makeChart(document.getElementById('gulv-temp'), 'gulv-temp', {
+      type: 'line',
+      data: { datasets: j.rum.map(function (r, i) {
+        var c = palette[i % palette.length];
+        return { label: kort(r.navn), rum: r.id, data: r.punkter.map(function (p) { return { x: p[0], y: p[1] }; }),
+          borderColor: c, backgroundColor: c, borderWidth: 2, pointRadius: 0, tension: 0.25, spanGaps: j.spand * 3000,
+          hidden: !!skjult[r.id] };
+      }) },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: { mode: 'nearest', axis: 'x', intersect: false },
+        scales: {
+          x: { type: 'time', grid: { display: false }, time: { unit: unit, displayFormats: { hour: 'HH:mm', day: 'd/M' } } },
+          y: { title: { display: true, text: '°C' } },
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { label: function (c) { return c.dataset.label + ': ' + n(c.parsed.y, 1) + ' °C'; } } },
+        },
+      },
+    });
+    // makeChart kan have gendannet skjulte kurver fra legenden – fliserne styrer dem her
+    tempChart.data.datasets.forEach(function (ds, i) { tempChart.setDatasetVisibility(i, !skjult[ds.rum]); });
+    tempChart.update();
+
+    document.querySelectorAll('.gulv-tile').forEach(function (t) {
+      function vis() { t.classList.toggle('on', !skjult[t.dataset.rum]); t.setAttribute('aria-pressed', skjult[t.dataset.rum] ? 'false' : 'true'); }
+      var i = j.rum.findIndex(function (r) { return r.id === t.dataset.rum; });
+      if (i >= 0) t.style.setProperty('--c', palette[i % palette.length]);
+      function skift() {
+        skjult[t.dataset.rum] = !skjult[t.dataset.rum];
+        if (!skjult[t.dataset.rum]) delete skjult[t.dataset.rum];
+        try { localStorage.setItem('vp-gulv-skjul', JSON.stringify(skjult)); } catch (e) {}
+        tempChart.data.datasets.forEach(function (ds, i) { tempChart.setDatasetVisibility(i, !skjult[ds.rum]); });
+        tempChart.update();
+        vis();
+      }
+      t.addEventListener('click', skift);
+      t.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); skift(); } });
+      vis();
+    });
+
+    makeChart(document.getElementById('gulv-varme'), 'gulv-varme', {
+      type: 'bar',
+      data: {
+        labels: j.rum.map(function (r) { return kort(r.navn); }),
+        datasets: [{ label: 'Varme til (%)', data: j.rum.map(function (r) { return r.varme_pct; }),
+          backgroundColor: j.rum.map(function (r, i) { return palette[i % palette.length]; }) }],
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        scales: { x: { grid: { display: false } }, y: { beginAtZero: true, max: 100, title: { display: true, text: '%' } } },
+        plugins: { legend: { display: false },
+          tooltip: { callbacks: { label: function (c) { return 'Varme til ' + n(c.parsed.y, 0) + ' % af tiden'; } } } },
+      },
+    });
   }
 })();

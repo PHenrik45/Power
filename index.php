@@ -3,8 +3,9 @@ declare(strict_types=1);
 require __DIR__ . '/lib/bootstrap.php'; // adgang_bruger(): brugerens nummer, ellers offentlig visning
 require __DIR__ . '/lib/Elpris.php';
 require __DIR__ . '/lib/MyUplink.php';
+require __DIR__ . '/lib/Gulvvarme.php';
 
-$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'energilog', 'historik', 'varmekreds', 'indstillinger', 'temperaturer', 'ventilation'], true) ? $_GET['side'] : 'oversigt';
+$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'energilog', 'historik', 'varmekreds', 'gulvvarme', 'indstillinger', 'temperaturer', 'ventilation'], true) ? $_GET['side'] : 'oversigt';
 $error = null;
 $points = $members = $alarms = $history = [];
 $lastCollect = null;
@@ -53,6 +54,23 @@ if (Nummer::get() === null) {
         if (!same_origin()) {
             http_response_code(403);
             exit('Forkert oprindelse');
+        }
+        $handling = (string)($_POST['handling'] ?? '');
+        if ($handling === 'gulv_noegle' || $handling === 'gulv_slet') {
+            try {
+                if ($handling === 'gulv_noegle') {
+                    $_SESSION['vp_gulv_noegle'] = Gulvvarme::nyNoegle();
+                    $_SESSION['vp_besked'] = ['ok' => true, 'tekst' => 'Ny nøgle til gulvvarme er oprettet. Den gamle virker ikke længere.'];
+                } else {
+                    Gulvvarme::sletNoegle();
+                    $_SESSION['vp_besked'] = ['ok' => true, 'tekst' => 'Nøglen til gulvvarme er slettet.'];
+                }
+            } catch (Throwable $e) {
+                error_log('index.php gulvvarme: ' . $e->getMessage());
+                $_SESSION['vp_besked'] = ['ok' => false, 'tekst' => 'Kunne ikke gemme nøglen.'];
+            }
+            header('Location: ?side=indstillinger#gulvvarme');
+            exit;
         }
         $ny = [];
         $fejl = [];
@@ -178,6 +196,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     <a href="?side=temperaturer" class="<?= $side === 'temperaturer' ? 'on' : '' ?>">Temperaturer</a>
     <a href="?side=ventilation" class="<?= $side === 'ventilation' ? 'on' : '' ?>">Ventilation</a>
     <a href="?side=varmekreds" class="<?= $side === 'varmekreds' ? 'on' : '' ?>">Varmekreds</a>
+    <a href="?side=gulvvarme" class="<?= $side === 'gulvvarme' ? 'on' : '' ?>">Gulvvarme</a>
     <a href="?side=alle" class="<?= $side === 'alle' ? 'on' : '' ?>">Alle parametre</a>
     <?php if (!offentlig()): ?>
     <a href="?side=indstillinger" class="<?= $side === 'indstillinger' ? 'on' : '' ?>">Indstillinger</a>
@@ -244,6 +263,34 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     <?php endforeach; ?>
     <p><button type="submit">Gem</button></p>
   </form>
+
+  <?php $gNoegle = $_SESSION['vp_gulv_noegle'] ?? null; unset($_SESSION['vp_gulv_noegle']);
+        $gSidst = (int)meta_get('gulv_sidst'); ?>
+  <section class="card" id="gulvvarme">
+    <h2>Gulvvarme (Uponor Smatrix Pulse)</h2>
+    <p class="hint">Målinger sendes fra en Raspberry Pi med scriptet uponor_log.py til
+      <code><?= h((isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? '') . rtrim(dirname($_SERVER['SCRIPT_NAME'] ?? '/'), '/') . '/gulvvarme_ind.php') ?></code>
+      med en nøgle. Nøglen vises kun én gang.</p>
+    <?php if (!Gulvvarme::tabelFindes()): ?>
+      <p class="warn">Tabellen findes ikke. Tilføj <code>'Gulvvarme' => 'tabelnavn'</code> under 'tables' i config.php.</p>
+    <?php endif; ?>
+    <?php if ($gNoegle): ?>
+      <p><strong>Din nye nøgle</strong> (kopiér den nu – den kan ikke vises igen):</p>
+      <p><input type="text" readonly value="<?= h($gNoegle) ?>" class="noegle" onclick="this.select()"></p>
+    <?php endif; ?>
+    <p><?= Gulvvarme::harNoegle() ? 'Der er oprettet en nøgle.' : 'Der er ingen nøgle endnu.' ?>
+      <?= $gSidst ? 'Seneste data modtaget ' . h(date('d-m-Y H:i', $gSidst)) . '.' : '' ?></p>
+    <form method="post" action="?side=indstillinger" class="inline"<?= Gulvvarme::harNoegle() ? ' onsubmit="return confirm(\'Lav en ny nøgle? Den gamle holder op med at virke.\')"' : '' ?>>
+      <input type="hidden" name="handling" value="gulv_noegle">
+      <button type="submit"><?= Gulvvarme::harNoegle() ? 'Lav ny nøgle' : 'Opret nøgle' ?></button>
+    </form>
+    <?php if (Gulvvarme::harNoegle()): ?>
+    <form method="post" action="?side=indstillinger" class="inline" onsubmit="return confirm('Slet nøglen? Pi\'en kan så ikke sende data.')">
+      <input type="hidden" name="handling" value="gulv_slet">
+      <button type="submit">Slet nøgle</button>
+    </form>
+    <?php endif; ?>
+  </section>
 <?php elseif ($side === 'varmekreds'):
     $vk = heating_circuit_ids($points);
     $val = fn(?int $id) => $id !== null ? point_display($points[$id]) : '–';
@@ -281,6 +328,53 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     <div class="chart"><canvas id="vk-temp"></canvas></div>
     <p class="hint">GP1: <?= h($nm($vk['gp1'])) ?> · BT12: <?= h($nm($vk['bt12'])) ?> · BT3: <?= h($nm($vk['bt3'])) ?>.
       Vælg selv under <a href="?side=indstillinger">Indstillinger</a>.</p>
+  </section>
+
+<?php elseif ($side === 'gulvvarme'):
+    $perioder = ['dag' => ['Døgn', 86400, 600], 'uge' => ['Uge', 7 * 86400, 3600], 'maaned' => ['Måned', 30 * 86400, 3 * 3600]];
+    $periode = isset($perioder[$_GET['periode'] ?? '']) ? $_GET['periode'] : 'dag';
+    [$pNavn, $pLaengde, $pSpand] = $perioder[$periode];
+    $gOk = Gulvvarme::tabelFindes();
+    $rum = $gOk ? Gulvvarme::seneste() : [];
+    $serie = $gOk ? Gulvvarme::serie(time() - $pLaengde, time() + 60, $pSpand) : [];
+    $f = fn($v, int $d = 1) => $v === null ? '–' : number_format((float)$v, $d, ',', '.');
+    $gData = ['spand' => $pSpand, 'rum' => array_map(fn($r) => [
+        'id' => $r['termostat'], 'navn' => $r['navn'],
+        'punkter' => $serie[$r['termostat']]['punkter'] ?? [],
+        'sp' => $serie[$r['termostat']]['sp'] ?? [],
+        'varme_pct' => $serie[$r['termostat']]['varme_pct'] ?? null,
+    ], $rum)];
+?>
+  <section class="card gulvvarme">
+    <h2>Gulvvarme</h2>
+    <?php if (!$gOk): ?>
+      <p class="hint">Tabellen til gulvvarme findes ikke endnu. Tilføj <code>'Gulvvarme' => 'tabelnavn'</code> under 'tables' i config.php.</p>
+    <?php elseif (!$rum): ?>
+      <p class="hint">Der er ikke modtaget målinger endnu<?= offentlig() ? '' : ' – opret en nøgle under <a href="?side=indstillinger#gulvvarme">Indstillinger</a> og sæt den ind i scriptet på Raspberry Pi\'en' ?>.</p>
+    <?php else:
+        $sidst = max(array_map(fn($r) => (int)$r['ts'], $rum)); ?>
+      <p class="sub<?= time() - $sidst > 1800 ? ' warn' : '' ?>">Seneste måling <?= h(date('d-m-Y H:i', $sidst)) ?><?= time() - $sidst > 1800 ? ' · data er mere end 30 min gamle' : '' ?></p>
+      <div class="tiles">
+        <?php foreach ($rum as $i => $r): ?>
+          <div class="tile toggle gulv-tile<?= $r['varme'] ? ' varme' : '' ?>" data-rum="<?= h($r['termostat']) ?>" role="button" tabindex="0" aria-pressed="true" title="Tryk for at vise/skjule kurven">
+            <div class="label"><?= h(preg_replace('/\s+udgang\s+\d+$/iu', '', $r['navn'])) ?></div>
+            <div class="value"><?= $f($r['rum']) ?> °C</div>
+            <div class="sub">Setpunkt <?= $f($r['setpunkt']) ?> °C<?= $r['fugt'] !== null ? ' · ' . $f($r['fugt'], 0) . ' %' : '' ?><?= $r['gulv'] !== null ? ' · gulv ' . $f($r['gulv']) . ' °C' : '' ?></div>
+            <div class="sub"><?= $r['varme'] ? '<span class="varme-til">● Varme til</span>' : 'Varme fra' ?></div>
+          </div>
+        <?php endforeach; ?>
+      </div>
+      <div class="ranges">
+        <?php foreach ($perioder as $k => [$navn]): ?>
+          <a class="btn-range<?= $k === $periode ? ' on' : '' ?>" href="?side=gulvvarme&amp;periode=<?= h($k) ?>"><?= h($navn) ?></a>
+        <?php endforeach; ?>
+      </div>
+      <h3>Rumtemperatur</h3>
+      <div class="chart"><canvas id="gulv-temp"></canvas></div>
+      <h3>Andel af tiden med varme til – seneste <?= h(mb_strtolower($pNavn)) ?></h3>
+      <div class="chart"><canvas id="gulv-varme"></canvas></div>
+      <script type="application/json" id="gulv-data"><?= json_encode($gData, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script>
+    <?php endif; ?>
   </section>
 
 <?php elseif ($side === 'energilog'):

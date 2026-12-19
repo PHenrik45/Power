@@ -28,6 +28,7 @@ return [
         'Alarms'   => 'vp_alarms',    // alarmer fra myUplink
         'Meta'     => 'vp_meta',      // token, device-id m.m.
         'Prices'   => 'vp_prices',    // elpris pr. time
+        'Gulvvarme' => 'vp_gulvvarme', // gulvvarme fra Uponor via Raspberry Pi (gulvvarme_ind.php)
     ],
 
     // Elpris: spotpris + tariffer + afgifter hentes fra Energi Data Service
