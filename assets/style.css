@@ -199,3 +199,15 @@ td.center { text-align: center; }
 .hist-tabel td:not(:first-child), .hist-tabel th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hist-tabel tr.valgt td { font-weight: 600; }
 .hist-tabel tr.sum td { color: var(--muted); border-bottom: 0; }
+
+/* Gulvvarme */
+.gulv-tile .sub { font-size: 12px; margin-top: 2px; }
+.gulv-tile .varme-til { color: #e8743b; font-weight: 600; }
+.ranges .btn-range {
+  font-size: 13px; padding: 6px 12px; border-radius: 6px; text-decoration: none;
+  border: 1px solid var(--grid); background: var(--card); color: var(--muted);
+}
+.ranges .btn-range.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+form.inline { display: inline-block; margin-right: 8px; }
+input.noegle { width: 100%; max-width: 560px; font-family: ui-monospace, monospace; font-size: 13px; padding: 6px 8px; }
+.gulvvarme .ranges { margin-top: 14px; }

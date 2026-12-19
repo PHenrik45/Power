@@ -80,6 +80,21 @@ CREATE TABLE IF NOT EXISTS vp_prices (
   PRIMARY KEY (nummer, hour_ts)
 ) ENGINE=InnoDB;
 
+-- Gulvvarme (Uponor Smatrix Pulse) – målinger sendt fra Raspberry Pi til gulvvarme_ind.php
+CREATE TABLE IF NOT EXISTS vp_gulvvarme (
+  nummer    INT NOT NULL,
+  termostat VARCHAR(8) NOT NULL,
+  ts        INT UNSIGNED NOT NULL,
+  navn      VARCHAR(64) NOT NULL,
+  rum       DECIMAL(5,2) NULL,
+  setpunkt  DECIMAL(4,1) NULL,
+  gulv      DECIMAL(5,2) NULL,
+  fugt      DECIMAL(4,1) NULL,
+  varme     TINYINT(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (nummer, termostat, ts),
+  KEY nummer_ts (nummer, ts)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- =====================================================================
 -- OPDATERING af eksisterende tabeller (fra før brugerstyring).
 -- Tag en backup først. Eksisterende data får nummer 1 (ret 1 til dit nummer).

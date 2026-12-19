@@ -68,7 +68,8 @@ function kraev_skriveadgang(): void
     }
 }
 
-if (!is_cli()) {
+// Maskine-endpoints (fx gulvvarme_ind.php) godkendes med egen nøgle og sætter selv nummeret
+if (!is_cli() && empty($GLOBALS['vp_maskine'])) {
     require dirname(__DIR__, 3) . '/Web/admin/adgang.php';
     $offNr = (int)(cfg_find('offentligt_nummer') !== '' ? cfg_find('offentligt_nummer') : 1);
     $b = !empty($GLOBALS['vp_kraev_login']) || $offNr <= 0 ? adgang_kraev() : adgang_bruger();
@@ -127,7 +128,7 @@ function t(string $synonym): string
 {
     $defaults = [
         'Points' => 'vp_points', 'Readings' => 'vp_readings', 'Hourly' => 'vp_hourly',
-        'Alarms' => 'vp_alarms', 'Meta' => 'vp_meta', 'Prices' => 'vp_prices',
+        'Alarms' => 'vp_alarms', 'Meta' => 'vp_meta', 'Prices' => 'vp_prices', 'Gulvvarme' => 'vp_gulvvarme',
     ];
     $name = cfg('tables')[$synonym] ?? $defaults[$synonym] ?? $synonym;
     return '`' . str_replace('`', '``', $name) . '`';
