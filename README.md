@@ -31,10 +31,9 @@ temperaturer, energi/effekt, drift & alarmer og ventilation med grafer.
 
 ## Brugere og adgang
 
-**Offentlig visning:** Siderne og `api.php` bruger `adgang_bruger()`. Har brugeren adgang til projektet,
-vises brugerens nummer. Ellers (ukendt enhed eller ingen adgang) vises nummer `offentligt_nummer`
-(standard 1) skrivebeskyttet: alle sider undtagen Indstillinger, uden mulighed for at gemme noget.
-Sæt `'offentligt_nummer' => 0` for at kræve adgang overalt. `myuplink.php` kræver altid adgang (`adgang_kraev()`).
+**Adgang kræves overalt:** Siderne og `api.php` bruger `adgang_kraev()`. En ukendt enhed sendes til
+tilmeldingen, og en tilmeldt enhed uden adgang til projektet får adgangssystemets 403-side. Der er ingen
+offentlig visning. En tilmeldt bruger (ikke admin) ser kun data, når brugerens nummer er forbundet med myUplink.
 
 Med adgang gælder: **alle data læses og skrives kun for brugerens valgte nummer**
 (én husstand/varmepumpe pr. nummer). Admin uden valgt nummer ser kun en besked om at vælge et nummer.

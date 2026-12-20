@@ -6,7 +6,6 @@
  *   POST handling=afbryd    → fjerner forbindelsen
  */
 declare(strict_types=1);
-$GLOBALS['vp_kraev_login'] = true; // forbindelse til myUplink kræver altid login
 require __DIR__ . '/lib/bootstrap.php';
 require __DIR__ . '/lib/MyUplink.php';
 
