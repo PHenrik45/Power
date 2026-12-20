@@ -73,6 +73,7 @@ if (!is_cli() && empty($GLOBALS['vp_maskine'])) {
     require dirname(__DIR__, 3) . '/Web/admin/adgang.php';
     $offNr = (int)(cfg_find('offentligt_nummer') !== '' ? cfg_find('offentligt_nummer') : 1);
     $b = !empty($GLOBALS['vp_kraev_login']) || $offNr <= 0 ? adgang_kraev() : adgang_bruger();
+    $GLOBALS['vp_tilmeldt'] = $b; // tilmeldt enhed (også uden adgang) – null = ukendt enhed
     if ($b !== null && !empty($b['har_adgang'])) {
         $GLOBALS['vp_bruger'] = $b;
         Nummer::set($b['nummer'] === null ? null : (int)$b['nummer']);
@@ -167,6 +168,31 @@ function meta_set(string $key, string $value, ?int $nr = null): void
 function meta_delete(string $key, ?int $nr = null): void
 {
     db()->prepare('DELETE FROM ' . t('Meta') . ' WHERE nummer = ? AND k = ?')->execute([$nr ?? nummer(), $key]);
+}
+
+/**
+ * Tilmeldte brugere (ikke admin) ser kun data, når deres eget nummer er forbundet med myUplink.
+ * Returnerer beskeden der skal vises i stedet for data – eller null, når data må vises.
+ * Ukendte enheder (offentlig visning) og admin påvirkes ikke.
+ */
+function data_spaerret(): ?string
+{
+    $b = $GLOBALS['vp_tilmeldt'] ?? null;
+    if (is_cli() || $b === null || !empty($b['admin'])) {
+        return null;
+    }
+    if (empty($b['har_adgang'])) {
+        return 'Din bruger har endnu ikke adgang til et nummer i Power. Kontakt administratoren.';
+    }
+    if (Nummer::get() === null || nummer() === ejer_nummer()) {
+        return null; // ejerens nummer hentes med sidens egen myUplink-nøgle
+    }
+    try {
+        $forbundet = (string)meta_get('mu_auth') !== '';
+    } catch (Throwable $e) {
+        return null; // databasefejl vises andetsteds
+    }
+    return $forbundet ? null : 'Din varmepumpe er ikke forbundet med myUplink endnu. Forbind den under Indstillinger for at se data.';
 }
 
 /** Nummeret for den oprindelige installation (dine egne data). Standard 1. */
