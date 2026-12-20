@@ -1622,12 +1622,14 @@ function history_compare(array $days, string $dato, int $antal = 10): array
 }
 
 /**
- * Husstande (numre) med data i projektet. Bevidst ufiltreret: ejeren har besluttet, at alle
+ * Husstande (numre) med aktuelle data i projektet. Bevidst ufiltreret: ejeren har besluttet, at alle
  * husstande kan vælges til sammenligning på Energilog, og at alle indgår i gennemsnittet.
  */
 function husstande(): array
 {
-    $st = db()->query('SELECT DISTINCT nummer FROM ' . t('Points') . ' ORDER BY nummer');
+    // Kun rigtige numre (> 0) med data fra den seneste uge – ikke gamle rækker eller afmeldte husstande
+    $st = db()->prepare('SELECT nummer FROM ' . t('Points') . ' WHERE nummer > 0 GROUP BY nummer HAVING MAX(updated) > ? ORDER BY nummer');
+    $st->execute([time() - 7 * 86400]);
     return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
 }
 
