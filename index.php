@@ -359,7 +359,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
           <div class="tile toggle gulv-tile<?= $r['varme'] ? ' varme' : '' ?>" data-rum="<?= h($r['termostat']) ?>" role="button" tabindex="0" aria-pressed="true" title="Tryk for at vise/skjule kurven">
             <div class="label"><?= h(preg_replace('/\s+udgang\s+\d+$/iu', '', $r['navn'])) ?></div>
             <div class="value"><?= $f($r['rum']) ?> °C</div>
-            <div class="sub">Setpunkt <?= $f($r['setpunkt']) ?> °C<?= $r['fugt'] !== null ? ' · ' . $f($r['fugt'], 0) . ' %' : '' ?><?= $r['gulv'] !== null ? ' · gulv ' . $f($r['gulv']) . ' °C' : '' ?></div>
+            <div class="sub">Setpunkt <?= $f($r['setpunkt']) ?> °C<?= $r['rum'] !== null && $r['setpunkt'] !== null ? ' (' . ((float)$r['rum'] - (float)$r['setpunkt'] >= 0 ? '+' : '') . $f((float)$r['rum'] - (float)$r['setpunkt']) . ')' : '' ?><?= $r['fugt'] !== null ? ' · ' . $f($r['fugt'], 0) . ' %' : '' ?><?= $r['gulv'] !== null ? ' · gulv ' . $f($r['gulv']) . ' °C' : '' ?></div>
             <div class="sub"><?= $r['varme'] ? '<span class="varme-til">● Varme til</span>' : 'Varme fra' ?></div>
           </div>
         <?php endforeach; ?>
@@ -369,7 +369,11 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
           <a class="btn-range<?= $k === $periode ? ' on' : '' ?>" href="?side=gulvvarme&amp;periode=<?= h($k) ?>"><?= h($navn) ?></a>
         <?php endforeach; ?>
       </div>
-      <h3>Rumtemperatur</h3>
+      <div class="ranges gulv-vis">
+        <button type="button" data-gvis="temp" class="on">Temperatur</button>
+        <button type="button" data-gvis="diff">Afvigelse fra setpunkt (PV − SP)</button>
+      </div>
+      <h3 id="gulv-titel">Rumtemperatur</h3>
       <div class="chart"><canvas id="gulv-temp"></canvas></div>
       <h3>Andel af tiden med varme til – seneste <?= h(mb_strtolower($pNavn)) ?></h3>
       <div class="chart"><canvas id="gulv-varme"></canvas></div>
