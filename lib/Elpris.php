@@ -1370,8 +1370,8 @@ function current_power(array $points): ?array
 
 /**
  * Rækker til energiloggen. Forbrug/produktion i en periode = tællerens værdi nu minus værdien
- * før periodens start. Er der ikke målt før periodens start, regnes fra 0 (som appen gør for en
- * ny varmepumpe) – det markeres med 'fra_start'.
+ * før periodens start. Er der ikke målt før periodens start, markeres det med 'fra_start': for en ny
+ * pumpe regnes fra tællerens start (som appen), ellers tælles kun det målte.
  */
 function energilog(array $points): array
 {
@@ -1393,15 +1393,20 @@ function energilog(array $points): array
     $sumUse  = fn(int $from) => $hasU ? array_sum(energy_hourly('use', $points, $from, $now)) : null;
     $sumProd = fn(int $from) => $hasP ? array_sum(energy_hourly('prod', $points, $from, $now)) : null;
     $rows = [];
+    // Ny pumpe: forbrugstælleren stod på højst 50 kWh, da målingerne startede
+    $nyPumpe = $first !== null && $hasU && $use && counter_start_value($use, $points) <= 50;
     foreach ($periods as $label => $start) {
         $fromStart = $start === null || $first === null || $start < $first;
         if (!$fromStart) {
             $u = $sumUse($start);
             $p = $sumProd($start);
         } elseif ($first !== null) {
-            // Perioden begynder før målingerne: tællerens værdi ved start + energien siden
-            $u = $hasU ? counter_start_value($use, $points) + $sumUse($first) : null;
-            $p = $hasP ? counter_start_value($prod, $points) + $sumProd($first) : null;
+            // Perioden begynder før målingerne. 'I alt' og en ny pumpe (tæller næsten 0 ved første måling):
+            // tællerens værdi ved start + energien siden – ligesom appen. Ellers kendes forbruget før
+            // målingerne ikke, så kun det målte tælles med (ellers fik dag, uge, måned og år samme tal).
+            $medStart = $start === null || $nyPumpe;
+            $u = $hasU ? ($medStart ? counter_start_value($use, $points) : 0.0) + $sumUse($first) : null;
+            $p = $hasP ? ($medStart ? counter_start_value($prod, $points) : 0.0) + $sumProd($first) : null;
         } else {
             $u = $totU;
             $p = $totP;
@@ -1427,7 +1432,7 @@ function energilog(array $points): array
             'fra_start' => $fromStart && $start !== null,
         ];
     }
-    return ['rows' => $rows, 'first' => $first, 'use' => $use, 'prod' => $prod, 'effekt' => current_power($points),
+    return ['rows' => $rows, 'first' => $first, 'ny_pumpe' => $nyPumpe, 'use' => $use, 'prod' => $prod, 'effekt' => current_power($points),
         'log_use' => hourly_log_ids($points, 'use'), 'log_prod' => hourly_log_ids($points, 'prod')];
 }
 
@@ -1660,11 +1665,17 @@ function energilog_sammenlign(string $valg, int $egen): array
         ? array_values(array_filter(husstande(), fn($n) => $n !== $egen))
         : [(int)$valg];
     $sum = [];
+    $effekt = [];
     foreach ($numre as $nr) {
-        foreach (energilog_for($nr)['rows'] as $r) {
+        $el = energilog_for($nr);
+        if ($el['effekt'] !== null) {
+            $effekt[] = (float)$el['effekt']['kw'];
+        }
+        foreach ($el['rows'] as $r) {
             $s = &$sum[$r['label']];
             $s ??= ['forbrug' => [], 'produktion' => [], 'kr' => []];
-            if ($r['fra_start'] || $r['label'] === 'I alt') {
+            // Ny pumpe: perioder før målingerne er regnet fra tællerens start og dermed hele
+            if (($r['fra_start'] && !$el['ny_pumpe']) || $r['label'] === 'I alt') {
                 continue; // ikke målt hele perioden – kan ikke sammenlignes
             }
             foreach (['forbrug', 'produktion', 'kr'] as $k) {
@@ -1683,6 +1694,7 @@ function energilog_sammenlign(string $valg, int $egen): array
         $out[$label] = ['forbrug' => $u, 'produktion' => $p, 'kr' => $gns($s['kr']),
             'cop' => $u !== null && $p !== null && $u > 0.05 ? $p / $u : null, 'n' => count($s['forbrug'])];
     }
+    $out['_effekt'] = ['kw' => $effekt ? array_sum($effekt) / count($effekt) : null, 'n' => count($effekt)];
     return $out;
 }
 
