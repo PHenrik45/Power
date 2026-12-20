@@ -23,6 +23,10 @@ const INDSTILLING_FELTER = [
         'tillaeg'    => ['Elleverandørens tillæg (kr/kWh ekskl. moms)', 'tal', 'Se elregningen'],
         'moms'       => ['Moms (0,25 = 25 %)', 'tal', ''],
     ],
+    'Gulvvarme' => [
+        'gulv_gul'  => ['Gul trekant ved afvigelse fra setpunkt (°C)', 'tal', 'Standard 1'],
+        'gulv_roed' => ['Rødt udråbstegn ved afvigelse fra setpunkt (°C)', 'tal', 'Standard 2'],
+    ],
     'Alarmer' => [
         'mail_til' => ['Send alarmer til e-mail', 'mail', 'Tom = ingen mails'],
     ],
@@ -352,11 +356,20 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     <?php elseif (!$rum): ?>
       <p class="hint">Der er ikke modtaget målinger endnu<?= offentlig() ? '' : ' – opret en nøgle under <a href="?side=indstillinger#gulvvarme">Indstillinger</a> og sæt den ind i scriptet på Raspberry Pi\'en' ?>.</p>
     <?php else:
-        $sidst = max(array_map(fn($r) => (int)$r['ts'], $rum)); ?>
+        $sidst = max(array_map(fn($r) => (int)$r['ts'], $rum));
+        $gGul = abs((float)str_replace(',', '.', (string)(opt('gulv_gul') ?? ''))) ?: 1.0;
+        $gRoed = abs((float)str_replace(',', '.', (string)(opt('gulv_roed') ?? ''))) ?: 2.0;
+        $ikonGul = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 1.5 21h21z" fill="#e0b000" stroke="#a07c00" stroke-width="1" stroke-linejoin="round"/><path d="M12 9v5.5" stroke="#1d1d1d" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.3" fill="#1d1d1d"/></svg>';
+        $ikonRoed = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="#d64545"/><path d="M12 6.5v7" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><circle cx="12" cy="17.3" r="1.5" fill="#fff"/></svg>'; ?>
       <p class="sub<?= time() - $sidst > 1800 ? ' warn' : '' ?>">Seneste måling <?= h(date('d-m-Y H:i', $sidst)) ?><?= time() - $sidst > 1800 ? ' · data er mere end 30 min gamle' : '' ?></p>
       <div class="tiles">
         <?php foreach ($rum as $i => $r): ?>
           <div class="tile toggle gulv-tile<?= $r['varme'] ? ' varme' : '' ?>" data-rum="<?= h($r['termostat']) ?>" role="button" tabindex="0" aria-pressed="true" title="Tryk for at vise/skjule kurven">
+            <?php $afv = $r['rum'] !== null && $r['setpunkt'] !== null ? (float)$r['rum'] - (float)$r['setpunkt'] : null;
+                  $niv = $afv === null ? '' : (abs($afv) >= $gRoed ? 'roed' : (abs($afv) >= $gGul ? 'gul' : ''));
+                  if ($niv): $tekst = ($afv > 0 ? 'For varmt: ' : 'For koldt: ') . ($afv > 0 ? '+' : '') . $f($afv) . ' °C fra setpunktet'; ?>
+              <span class="afv-ikon afv-<?= $niv ?>" role="img" aria-label="<?= h($tekst) ?>" title="<?= h($tekst) ?>"><?= $niv === 'roed' ? $ikonRoed : $ikonGul ?></span>
+            <?php endif; ?>
             <div class="label"><?= h(preg_replace('/\s+udgang\s+\d+$/iu', '', $r['navn'])) ?></div>
             <div class="value"><?= $f($r['rum']) ?> °C</div>
             <div class="sub">Setpunkt <?= $f($r['setpunkt']) ?> °C<?= $r['rum'] !== null && $r['setpunkt'] !== null ? ' (' . ((float)$r['rum'] - (float)$r['setpunkt'] >= 0 ? '+' : '') . $f((float)$r['rum'] - (float)$r['setpunkt']) . ')' : '' ?><?= $r['fugt'] !== null ? ' · ' . $f($r['fugt'], 0) . ' %' : '' ?><?= $r['gulv'] !== null ? ' · gulv ' . $f($r['gulv']) . ' °C' : '' ?></div>
@@ -369,6 +382,8 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
           <a class="btn-range<?= $k === $periode ? ' on' : '' ?>" href="?side=gulvvarme&amp;periode=<?= h($k) ?>"><?= h($navn) ?></a>
         <?php endforeach; ?>
       </div>
+      <p class="hint afv-forklaring"><span class="afv-ikon afv-gul"><?= $ikonGul ?></span> afviger mindst <?= $f($gGul) ?> °C fra setpunktet ·
+        <span class="afv-ikon afv-roed"><?= $ikonRoed ?></span> mindst <?= $f($gRoed) ?> °C<?= offentlig() ? '' : ' · grænserne kan ændres under <a href="?side=indstillinger">Indstillinger</a>' ?>.</p>
       <div class="ranges gulv-vis">
         <button type="button" data-gvis="temp" class="on">Temperatur</button>
         <button type="button" data-gvis="diff">Afvigelse fra setpunkt (PV − SP)</button>
