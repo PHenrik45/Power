@@ -401,10 +401,45 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     $f = fn(?float $v, int $d = 1) => $v === null ? '–' : number_format($v, $d, ',', '.');
     $fk = fn(?float $v) => $v === null ? '–' : number_format($v, $v >= 100 ? 0 : 1, ',', '.') . ' kWh';
     $names = fn(array $ids) => implode(' + ', array_map(fn($i) => $points[$i]['name'] . " ($i)", $ids));
+    // Sammenligning med en anden husstand eller gennemsnittet af alle andre
+    $andre = array_values(array_filter(husstande(), fn($n) => $n !== nummer()));
+    $minNavne = [];
+    foreach (($GLOBALS['vp_bruger']['numre'] ?? []) as $bn) {
+        $minNavne[(int)$bn['nummer']] = (string)$bn['beskrivelse'];
+    }
+    $husNavn = fn(int $n) => 'Husstand nr. ' . $n . (isset($minNavne[$n]) && $minNavne[$n] !== '' ? ' – ' . $minNavne[$n] : '');
+    $sValg = (string)($_GET['sammen'] ?? '');
+    if (!($sValg === 'gns' && $andre) && !(ctype_digit($sValg) && in_array((int)$sValg, $andre, true))) {
+        $sValg = '';
+    }
+    $sam = $sValg !== '' ? energilog_sammenlign($sValg, nummer()) : [];
+    $samNavn = $sValg === 'gns' ? 'gns. af andre husstande' : ($sValg !== '' ? $husNavn((int)$sValg) : '');
+    $pct = function (?float $egen, ?float $anden): string {
+        if ($egen === null || $anden === null || $anden < 0.05) {
+            return '';
+        }
+        $d = ($egen - $anden) / $anden * 100;
+        return ' <span class="' . ($d > 0 ? 'op' : 'ned') . '">(' . ($d > 0 ? '+' : '') . number_format($d, 0, ',', '.') . ' %)</span>';
+    };
 ?>
   <section class="card energilog">
     <h2>Energilog</h2>
     <p class="hint">Hvor meget strøm varmepumpen har brugt, og hvor meget varme den har produceret – samme tal som energiloggen i appen.</p>
+    <?php if ($andre): ?>
+    <form method="get" class="sammen-valg">
+      <input type="hidden" name="side" value="energilog">
+      <label>Sammenlign med
+        <select name="sammen" onchange="this.form.submit()">
+          <option value="">Ingen</option>
+          <option value="gns"<?= $sValg === 'gns' ? ' selected' : '' ?>>Gennemsnit af alle andre husstande (<?= count($andre) ?>)</option>
+          <?php foreach ($andre as $an): ?>
+            <option value="<?= (int)$an ?>"<?= $sValg === (string)$an ? ' selected' : '' ?>><?= h($husNavn($an)) ?></option>
+          <?php endforeach; ?>
+        </select>
+      </label>
+      <noscript><button type="submit">Vis</button></noscript>
+    </form>
+    <?php endif; ?>
     <div class="el-box">
       <div class="el-row">
         <span>Forbrug nu<?php if ($el['effekt']): ?><small><?= h($el['effekt']['name']) ?> (<?= (int)$el['effekt']['id'] ?>)</small><?php endif; ?></span>
@@ -421,6 +456,22 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
         <span>COP <?= $f($r['cop'], 2) ?></span>
         <?php if ($r['kr'] !== null): ?><span>Pris for el <?= $f($r['kr'], 2) ?> kr</span><?php endif; ?>
       </div>
+      <?php if ($sValg !== ''): $sr = $sam[$r['label']] ?? null; ?>
+      <div class="el-sammen">
+        <?php if ($r['label'] === 'I alt'): ?>
+          <span class="hint">I alt sammenlignes ikke – husstandene er startet på forskellige tidspunkter.</span>
+        <?php elseif (!$sr || !$sr['n'] || $r['fra_start']): ?>
+          <span class="hint"><?= $r['fra_start'] ? 'Dine målinger dækker ikke hele perioden.' : 'Ingen sammenlignelige tal for ' . h($samNavn) . ' – den er ikke målt hele perioden.' ?></span>
+        <?php else: ?>
+          <div class="el-row"><span><?= h(ucfirst($samNavn)) ?><?= $sValg === 'gns' ? ' (' . (int)$sr['n'] . ')' : '' ?>: forbrug</span><strong><?= $fk($sr['forbrug']) ?><?= $pct($r['forbrug'], $sr['forbrug']) ?></strong></div>
+          <div class="el-row"><span><?= h(ucfirst($samNavn)) ?>: produktion</span><strong><?= $fk($sr['produktion']) ?><?= $pct($r['produktion'], $sr['produktion']) ?></strong></div>
+          <div class="el-row el-extra">
+            <span>COP <?= $f($sr['cop'], 2) ?></span>
+            <?php if ($sr['kr'] !== null): ?><span>Pris for el <?= $f($sr['kr'], 2) ?> kr<?= $pct($r['kr'], $sr['kr']) ?></span><?php endif; ?>
+          </div>
+        <?php endif; ?>
+      </div>
+      <?php endif; ?>
     </div>
     <?php endforeach; ?>
     <p class="hint">

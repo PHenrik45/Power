@@ -1620,3 +1620,66 @@ function history_compare(array $days, string $dato, int $antal = 10): array
     rsort($valgt);
     return ['tol' => $tol, 'dage' => $valgt];
 }
+
+/**
+ * Husstande (numre) med data i projektet. Bevidst ufiltreret: ejeren har besluttet, at alle
+ * husstande kan vælges til sammenligning på Energilog, og at alle indgår i gennemsnittet.
+ */
+function husstande(): array
+{
+    $st = db()->query('SELECT DISTINCT nummer FROM ' . t('Points') . ' ORDER BY nummer');
+    return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+}
+
+/** energilog() for et andet nummer; det aktive nummer gendannes bagefter. */
+function energilog_for(int $nr): array
+{
+    static $cache = [];
+    if (isset($cache[$nr])) {
+        return $cache[$nr];
+    }
+    $gammel = Nummer::get();
+    try {
+        Nummer::set($nr);
+        return $cache[$nr] = energilog(load_points());
+    } finally {
+        Nummer::set($gammel);
+    }
+}
+
+/**
+ * Tal at sammenligne med: én husstand ($valg = nummer) eller gennemsnittet af alle andre ('gns').
+ * En periode tæller kun med for en husstand, der har målinger for hele perioden.
+ * Returnerer [label => ['forbrug', 'produktion', 'cop', 'kr', 'n']] – n = antal husstande i tallet.
+ */
+function energilog_sammenlign(string $valg, int $egen): array
+{
+    $numre = $valg === 'gns'
+        ? array_values(array_filter(husstande(), fn($n) => $n !== $egen))
+        : [(int)$valg];
+    $sum = [];
+    foreach ($numre as $nr) {
+        foreach (energilog_for($nr)['rows'] as $r) {
+            $s = &$sum[$r['label']];
+            $s ??= ['forbrug' => [], 'produktion' => [], 'kr' => []];
+            if ($r['fra_start'] || $r['label'] === 'I alt') {
+                continue; // ikke målt hele perioden – kan ikke sammenlignes
+            }
+            foreach (['forbrug', 'produktion', 'kr'] as $k) {
+                if ($r[$k] !== null) {
+                    $s[$k][] = (float)$r[$k];
+                }
+            }
+            unset($s);
+        }
+    }
+    $gns = fn(array $v) => $v ? array_sum($v) / count($v) : null;
+    $out = [];
+    foreach ($sum as $label => $s) {
+        $u = $gns($s['forbrug']);
+        $p = $gns($s['produktion']);
+        $out[$label] = ['forbrug' => $u, 'produktion' => $p, 'kr' => $gns($s['kr']),
+            'cop' => $u !== null && $p !== null && $u > 0.05 ? $p / $u : null, 'n' => count($s['forbrug'])];
+    }
+    return $out;
+}
