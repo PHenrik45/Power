@@ -211,3 +211,4 @@ td.center { text-align: center; }
 form.inline { display: inline-block; margin-right: 8px; }
 input.noegle { width: 100%; max-width: 560px; font-family: ui-monospace, monospace; font-size: 13px; padding: 6px 8px; }
 .gulvvarme .ranges { margin-top: 14px; }
+.gulv-vis { margin-top: 18px; }

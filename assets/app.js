@@ -834,11 +834,23 @@
     var skjult = {};
     try { skjult = JSON.parse(localStorage.getItem('vp-gulv-skjul') || '{}') || {}; } catch (e) {}
     var unit = j.spand >= 3600 ? 'day' : 'hour';
+    var visning = 'temp';
+    try { visning = localStorage.getItem('vp-gulv-visning') === 'diff' ? 'diff' : 'temp'; } catch (e) {}
+    // Afvigelse = rumtemperatur (PV) minus setpunkt (SP); punkter og setpunkter har samme tidsspand
+    function punkter(r) {
+      if (visning === 'temp') return r.punkter.map(function (p) { return { x: p[0], y: p[1] }; });
+      var sp = {};
+      r.sp.forEach(function (p) { sp[p[0]] = p[1]; });
+      return r.punkter.map(function (p) {
+        var s = sp[p[0]];
+        return { x: p[0], y: p[1] === null || s === null || s === undefined ? null : Math.round((p[1] - s) * 100) / 100 };
+      });
+    }
     var tempChart = makeChart(document.getElementById('gulv-temp'), 'gulv-temp', {
       type: 'line',
       data: { datasets: j.rum.map(function (r, i) {
         var c = palette[i % palette.length];
-        return { label: kort(r.navn), rum: r.id, data: r.punkter.map(function (p) { return { x: p[0], y: p[1] }; }),
+        return { label: kort(r.navn), rum: r.id, data: punkter(r),
           borderColor: c, backgroundColor: c, borderWidth: 2, pointRadius: 0, tension: 0.25, spanGaps: j.spand * 3000,
           hidden: !!skjult[r.id] };
       }) },
@@ -851,10 +863,31 @@
         },
         plugins: {
           legend: { display: false },
-          tooltip: { callbacks: { label: function (c) { return c.dataset.label + ': ' + n(c.parsed.y, 1) + ' °C'; } } },
+          tooltip: { callbacks: { label: function (c) {
+            return c.dataset.label + ': ' + (visning === 'diff' && c.parsed.y > 0 ? '+' : '') + n(c.parsed.y, visning === 'diff' ? 2 : 1) + ' °C';
+          } } },
         },
       },
     });
+    function visVisning() {
+      tempChart.data.datasets.forEach(function (ds, i) { ds.data = punkter(j.rum[i]); });
+      var y = tempChart.options.scales.y;
+      y.title.text = visning === 'diff' ? '°C over/under setpunkt' : '°C';
+      y.grid = visning === 'diff'
+        ? { color: function (c) { return c.tick && c.tick.value === 0 ? 'rgba(128,128,128,.8)' : 'rgba(128,128,128,.15)'; } }
+        : {};
+      tempChart.update();
+      document.getElementById('gulv-titel').textContent = visning === 'diff' ? 'Afvigelse fra setpunkt (rumtemperatur − setpunkt)' : 'Rumtemperatur';
+      document.querySelectorAll('[data-gvis]').forEach(function (b) { b.classList.toggle('on', b.dataset.gvis === visning); });
+    }
+    document.querySelectorAll('[data-gvis]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        visning = b.dataset.gvis;
+        try { localStorage.setItem('vp-gulv-visning', visning); } catch (e) {}
+        visVisning();
+      });
+    });
+    visVisning();
     // makeChart kan have gendannet skjulte kurver fra legenden – fliserne styrer dem her
     tempChart.data.datasets.forEach(function (ds, i) { tempChart.setDatasetVisibility(i, !skjult[ds.rum]); });
     tempChart.update();
