@@ -237,3 +237,5 @@ input.noegle { width: 100%; max-width: 560px; font-family: ui-monospace, monospa
   .el-sam .op, .el-sam .ned { display: block; }
 }
 .el-forkl { margin: 4px 0 0; font-size: 12px; }
+.el-trekant { display: inline-block; width: 15px; height: 15px; vertical-align: -2px; margin-right: 5px; }
+.el-note .afv-ikon { display: inline-block; width: 13px; height: 13px; vertical-align: -2px; }
