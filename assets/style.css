@@ -218,10 +218,22 @@ input.noegle { width: 100%; max-width: 560px; font-family: ui-monospace, monospa
 .afv-forklaring .afv-ikon { display: inline-block; width: 15px; height: 15px; vertical-align: -3px; }
 .gulv-tile .label { padding-right: 24px; }
 
-/* Energilog: sammenligning */
+/* Energilog: sammenligning i kolonne til højre */
 .sammen-valg { margin: 6px 0 12px; }
 .sammen-valg select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--grid); background: var(--card); color: var(--text); margin-left: 6px; max-width: 100%; }
-.el-sammen { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--grid); color: var(--muted); }
-.el-sammen strong { color: var(--muted); font-weight: 600; }
-.el-sammen .op { color: var(--warn); }
-.el-sammen .ned { color: #1ea672; }
+.el-box.sam .el-row, .el-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(6.5em, auto) minmax(9.5em, auto); gap: 12px; align-items: baseline; }
+.el-box.sam .el-row > strong, .el-head > span:not(:first-child) { text-align: right; }
+.el-head { padding: 0 14px; margin-top: 10px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.el-head > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.el-box.sam .el-extra { padding: 2px 0; }
+.el-box.sam .el-extra strong { font-weight: 400; color: var(--muted); }
+.el-sam { color: var(--muted); }
+.el-sam .op { color: var(--warn); font-size: 12px; }
+.el-sam .ned { color: #1ea672; font-size: 12px; }
+.el-note { font-size: 12px; padding: 2px 0 6px; text-align: right; }
+@media (max-width: 520px) {
+  .el-box.sam .el-row, .el-head { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
+  .el-box.sam .el-row { font-size: 14px; }
+  .el-sam .op, .el-sam .ned { display: block; }
+}
+.el-forkl { margin: 4px 0 0; font-size: 12px; }
