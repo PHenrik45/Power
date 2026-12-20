@@ -16,6 +16,13 @@ if (Nummer::get() === null) {
     exit;
 }
 
+// Tilmeldt bruger uden myUplink-forbindelse (ikke admin): ingen data
+if (($spaerret = data_spaerret()) !== null) {
+    http_response_code(403);
+    echo json_encode(['error' => $spaerret], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 // Gem valg af nøgletal (fra siden "Alle parametre")
 if (($_GET['mode'] ?? '') === 'settings') {
     require __DIR__ . '/lib/Elpris.php';

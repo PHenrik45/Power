@@ -161,6 +161,14 @@ function chart_ids(array $ids, array $points, int $maxLine = 8): array
     return ['line' => array_slice($line, 0, $maxLine), 'daily' => array_slice($daily, 0, 4), 'enum' => array_slice($enum, 0, 6)];
 }
 
+// Tilmeldt bruger uden myUplink-forbindelse (ikke admin): ingen data – kun Indstillinger, hvis brugeren har et nummer
+$spaerret = $error ? null : data_spaerret();
+$spaerretSide = $spaerret !== null && !($side === 'indstillinger' && !offentlig());
+if ($spaerret !== null) {
+    $deviceName = 'Varmepumpe';
+    $lastCollect = $lastRun = null;
+    $alarms = $history = [];
+}
 $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
 ?>
 <!DOCTYPE html>
@@ -190,7 +198,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     </p>
     <?php endif; ?>
   </div>
-  <?php if (offentlig()): ?><span class="hint kun-visning">Kun visning</span><?php endif; ?>
+  <?php if (offentlig() && !$spaerret): ?><span class="hint kun-visning">Kun visning</span><?php endif; ?>
   <?= adgang_dropdown('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>', 'projekt-menu') ?>
   <nav>
     <a href="?side=energilog" class="<?= $side === 'energilog' ? 'on' : '' ?>">Energilog</a>
@@ -212,11 +220,17 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
 <?php if ($besked): ?>
   <div class="card <?= $besked['ok'] ? 'ok' : 'alarm' ?>"><?= h($besked['tekst']) ?></div>
 <?php endif; ?>
-<?php if (!$error && !$forbundet && $side !== 'indstillinger' && !offentlig()): ?>
+<?php if (!$error && !$spaerret && !$forbundet && $side !== 'indstillinger' && !offentlig()): ?>
   <div class="card alarm">Din varmepumpe er ikke forbundet endnu. <a href="?side=indstillinger">Forbind den med myUplink under Indstillinger</a>.</div>
 <?php endif; ?>
 <?php if ($error): ?>
   <div class="card alarm"><?= h($error) ?></div>
+<?php elseif ($spaerretSide): ?>
+  <div class="card">
+    <h2>Ingen data endnu</h2>
+    <p><?= h($spaerret) ?></p>
+    <?php if (!offentlig()): ?><p><a href="?side=indstillinger">Gå til Indstillinger</a></p><?php endif; ?>
+  </div>
 <?php elseif ($side === 'indstillinger' && offentlig()): ?>
   <div class="card">Indstillinger kræver adgang til projektet.</div>
 <?php elseif ($side === 'indstillinger'):
@@ -894,7 +908,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
 <?php endif; ?>
 </main>
 
-<?php if (!$error && !in_array($side, ['alle', 'indstillinger'], true)): ?>
+<?php if (!$error && !$spaerretSide && !in_array($side, ['alle', 'indstillinger'], true)): ?>
 <script src="assets/vendor/chart.umd.min.js"></script>
 <script src="assets/vendor/chartjs-adapter-date-fns.bundle.min.js"></script>
 <?php endif; ?>
