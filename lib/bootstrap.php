@@ -47,10 +47,8 @@ function bruger(): ?array
 }
 
 // --- Adgang ---
-// Sider der også må ses uden adgang bruger adgang_bruger(): har brugeren adgang til projektet, vises
-// brugerens nummer; ellers (ukendt enhed eller ingen adgang) en offentlig, skrivebeskyttet visning af
-// 'offentligt_nummer' (standard 1; 0 = slået fra, så kræves adgang overalt).
-// Sider der kræver adgang sætter $GLOBALS['vp_kraev_login'] = true og bruger adgang_kraev().
+// Alle websider og api.php kræver en tilmeldt enhed med adgang (adgang_kraev()): en ukendt enhed sendes
+// til tilmeldingen, og en enhed uden adgang får adgangssystemets 403-side. Der er ingen offentlig visning.
 
 /** Er dette en anonym, skrivebeskyttet visning? */
 function offentlig(): bool
@@ -71,22 +69,15 @@ function kraev_skriveadgang(): void
 // Maskine-endpoints (fx gulvvarme_ind.php) godkendes med egen nøgle og sætter selv nummeret
 if (!is_cli() && empty($GLOBALS['vp_maskine'])) {
     require dirname(__DIR__, 3) . '/Web/admin/adgang.php';
-    $offNr = (int)(cfg_find('offentligt_nummer') !== '' ? cfg_find('offentligt_nummer') : 1);
-    $b = !empty($GLOBALS['vp_kraev_login']) || $offNr <= 0 ? adgang_kraev() : adgang_bruger();
-    $GLOBALS['vp_tilmeldt'] = $b; // tilmeldt enhed (også uden adgang) – null = ukendt enhed
-    if ($b !== null && !empty($b['har_adgang'])) {
-        $GLOBALS['vp_bruger'] = $b;
-        Nummer::set($b['nummer'] === null ? null : (int)$b['nummer']);
-    } else {
-        $GLOBALS['vp_bruger'] = null;
-        $GLOBALS['vp_offentlig'] = true;
-        Nummer::set($offNr);
-    }
+    $b = adgang_kraev(); // ukendt enhed → tilmelding, ingen adgang → 403 (begge stopper her)
+    $GLOBALS['vp_tilmeldt'] = $b;
+    $GLOBALS['vp_bruger'] = $b;
+    Nummer::set($b['nummer'] === null ? null : (int)$b['nummer']);
     if (session_status() === PHP_SESSION_NONE) {
         session_start();
     }
     header('Cache-Control: no-store');
-    unset($b, $offNr);
+    unset($b);
 }
 
 function cfg(?string $key = null)
