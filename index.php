@@ -446,31 +446,34 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
         <strong><?= $el['effekt'] ? $f($el['effekt']['kw']) . ' kW' : '–' ?></strong>
       </div>
     </div>
+    <?php if ($sValg !== ''): ?>
+    <p class="hint el-forkl">Procent i parentes: dit tal i forhold til <?= h($samNavn) ?> (grøn = lavere end dem, rød = højere).</p>
+    <div class="el-head"><span></span><span>Dig</span><span><?= h(ucfirst($samNavn)) ?></span></div>
+    <?php endif; ?>
     <?php foreach ($el['rows'] as $r):
         $suffix = ['I dag' => 'i dag', 'Denne uge' => 'denne uge', 'Denne måned' => 'denne måned', 'I år' => 'i år', 'I alt' => 'i alt'][$r['label']];
+        $sr = $sValg !== '' ? ($sam[$r['label']] ?? null) : null;
+        $sOk = $sr && $sr['n'] && !$r['fra_start'] && $r['label'] !== 'I alt';
+        $sNote = $sValg === '' || $sOk ? '' : ($r['label'] === 'I alt' ? 'Sammenlignes ikke – husstandene er startet på forskellige tidspunkter.'
+            : ($r['fra_start'] ? 'Dine målinger dækker ikke hele perioden.' : 'Den anden er ikke målt hele perioden.'));
+        // Kolonne med sammenligningstal (tom uden sammenligning)
+        $sc = function (string $txt) use ($sValg): string {
+            return $sValg === '' ? '' : '<strong class="el-sam">' . $txt . '</strong>';
+        };
     ?>
-    <div class="el-box">
-      <div class="el-row"><span>Energiforbrug <?= h($suffix) ?><?= $r['fra_start'] ? ' *' : '' ?></span><strong><?= $fk($r['forbrug']) ?></strong></div>
-      <div class="el-row"><span>Energiproduktion <?= h($suffix) ?><?= $r['fra_start'] ? ' *' : '' ?></span><strong><?= $fk($r['produktion']) ?></strong></div>
+    <div class="el-box<?= $sValg !== '' ? ' sam' : '' ?>">
+      <div class="el-row"><span>Energiforbrug <?= h($suffix) ?><?= $r['fra_start'] ? ' *' : '' ?></span><strong><?= $fk($r['forbrug']) ?></strong><?= $sc($sOk ? $fk($sr['forbrug']) . $pct($r['forbrug'], $sr['forbrug']) : '–') ?></div>
+      <div class="el-row"><span>Energiproduktion <?= h($suffix) ?><?= $r['fra_start'] ? ' *' : '' ?></span><strong><?= $fk($r['produktion']) ?></strong><?= $sc($sOk ? $fk($sr['produktion']) . $pct($r['produktion'], $sr['produktion']) : '–') ?></div>
+      <?php if ($sValg === ''): ?>
       <div class="el-row el-extra">
         <span>COP <?= $f($r['cop'], 2) ?></span>
         <?php if ($r['kr'] !== null): ?><span>Pris for el <?= $f($r['kr'], 2) ?> kr</span><?php endif; ?>
       </div>
-      <?php if ($sValg !== ''): $sr = $sam[$r['label']] ?? null; ?>
-      <div class="el-sammen">
-        <?php if ($r['label'] === 'I alt'): ?>
-          <span class="hint">I alt sammenlignes ikke – husstandene er startet på forskellige tidspunkter.</span>
-        <?php elseif (!$sr || !$sr['n'] || $r['fra_start']): ?>
-          <span class="hint"><?= $r['fra_start'] ? 'Dine målinger dækker ikke hele perioden.' : 'Ingen sammenlignelige tal for ' . h($samNavn) . ' – den er ikke målt hele perioden.' ?></span>
-        <?php else: ?>
-          <div class="el-row"><span><?= h(ucfirst($samNavn)) ?><?= $sValg === 'gns' ? ' (' . (int)$sr['n'] . ')' : '' ?>: forbrug</span><strong><?= $fk($sr['forbrug']) ?><?= $pct($r['forbrug'], $sr['forbrug']) ?></strong></div>
-          <div class="el-row"><span><?= h(ucfirst($samNavn)) ?>: produktion</span><strong><?= $fk($sr['produktion']) ?><?= $pct($r['produktion'], $sr['produktion']) ?></strong></div>
-          <div class="el-row el-extra">
-            <span>COP <?= $f($sr['cop'], 2) ?></span>
-            <?php if ($sr['kr'] !== null): ?><span>Pris for el <?= $f($sr['kr'], 2) ?> kr<?= $pct($r['kr'], $sr['kr']) ?></span><?php endif; ?>
-          </div>
-        <?php endif; ?>
-      </div>
+      <?php else: ?>
+      <div class="el-row el-extra"><span>COP</span><strong><?= $f($r['cop'], 2) ?></strong><?= $sc($sOk ? $f($sr['cop'], 2) : '–') ?></div>
+      <div class="el-row el-extra"><span>Pris for el</span><strong><?= $r['kr'] !== null ? $f($r['kr'], 2) . ' kr' : '–' ?></strong><?= $sc($sOk && $sr['kr'] !== null ? $f($sr['kr'], 2) . ' kr' . $pct($r['kr'], $sr['kr']) : '–') ?></div>
+      <?php if ($sNote !== ''): ?><div class="el-note hint"><?= h($sNote) ?></div><?php endif; ?>
+      <?php if ($sOk && $sValg === 'gns'): ?><div class="el-note hint">Gennemsnit af <?= (int)$sr['n'] ?> husstand<?= $sr['n'] === 1 ? '' : 'e' ?>.</div><?php endif; ?>
       <?php endif; ?>
     </div>
     <?php endforeach; ?>
