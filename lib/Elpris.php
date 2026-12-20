@@ -1685,3 +1685,39 @@ function energilog_sammenlign(string $valg, int $egen): array
     }
     return $out;
 }
+
+/**
+ * Beskrivelser af husstandene fra adgangssystemet: [nummer => beskrivelse] for dette projekt.
+ * Kun læsning (BrugerAdgang styres fra admin-siden); kun beskrivelsen – ikke brugernes navne eller mails.
+ */
+function husstand_beskrivelser(): array
+{
+    static $cache = null;
+    if ($cache !== null) {
+        return $cache;
+    }
+    $cache = [];
+    $projekt = (string)($GLOBALS['vp_bruger']['projekt'] ?? '');
+    if ($projekt === '' || !function_exists('auth_config') || !function_exists('auth_connect')) {
+        return $cache;
+    }
+    try {
+        $config = auth_config();
+        $pdo = auth_connect($config);
+        if (!$pdo instanceof PDO) {
+            return $cache;
+        }
+        $t = auth_tables($config);
+        $st = $pdo->prepare('SELECT Nummer, MIN(NULLIF(TRIM(Beskrivelse), \'\')) AS B FROM ' . auth_qi($t['adgang'])
+            . ' WHERE Projekt = ? GROUP BY Nummer');
+        $st->execute([$projekt]);
+        foreach ($st as $r) {
+            if ($r['B'] !== null) {
+                $cache[(int)$r['Nummer']] = (string)$r['B'];
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('husstand_beskrivelser: ' . $e->getMessage());
+    }
+    return $cache;
+}
