@@ -417,11 +417,14 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     $names = fn(array $ids) => implode(' + ', array_map(fn($i) => $points[$i]['name'] . " ($i)", $ids));
     // Sammenligning med en anden husstand eller gennemsnittet af alle andre
     $andre = array_values(array_filter(husstande(), fn($n) => $n !== nummer()));
-    $minNavne = [];
+    // Beskrivelsen fra admin (BrugerAdgang) – nummeret kun, hvis der ingen beskrivelse er
+    $beskr = husstand_beskrivelser();
     foreach (($GLOBALS['vp_bruger']['numre'] ?? []) as $bn) {
-        $minNavne[(int)$bn['nummer']] = (string)$bn['beskrivelse'];
+        if (!isset($beskr[(int)$bn['nummer']]) && trim((string)$bn['beskrivelse']) !== '') {
+            $beskr[(int)$bn['nummer']] = trim((string)$bn['beskrivelse']);
+        }
     }
-    $husNavn = fn(int $n) => 'Husstand nr. ' . $n . (isset($minNavne[$n]) && $minNavne[$n] !== '' ? ' – ' . $minNavne[$n] : '');
+    $husNavn = fn(int $n) => $beskr[$n] ?? 'Husstand nr. ' . $n;
     $sValg = (string)($_GET['sammen'] ?? '');
     if (!($sValg === 'gns' && $andre) && !(ctype_digit($sValg) && in_array((int)$sValg, $andre, true))) {
         $sValg = '';
