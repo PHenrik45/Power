@@ -457,30 +457,36 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
       <noscript><button type="submit">Vis</button></noscript>
     </form>
     <?php endif; ?>
-    <div class="el-box">
-      <div class="el-row">
-        <span>Forbrug nu<?php if ($el['effekt']): ?><small><?= h($el['effekt']['name']) ?> (<?= (int)$el['effekt']['id'] ?>)</small><?php endif; ?></span>
-        <strong><?= $el['effekt'] ? $f($el['effekt']['kw']) . ' kW' : '–' ?></strong>
-      </div>
-    </div>
     <?php if ($sValg !== ''): ?>
     <p class="hint el-forkl">Procent i parentes: dit tal i forhold til <?= h($samNavn) ?> (grøn = lavere end dem, rød = højere).</p>
     <div class="el-head"><span></span><span>Dig</span><span><?= h(ucfirst($samNavn)) ?></span></div>
     <?php endif; ?>
+    <div class="el-box<?= $sValg !== '' ? ' sam' : '' ?>">
+      <div class="el-row">
+        <span>Forbrug nu<?php if ($el['effekt']): ?><small><?= h($el['effekt']['name']) ?> (<?= (int)$el['effekt']['id'] ?>)</small><?php endif; ?></span>
+        <strong><?= $el['effekt'] ? $f($el['effekt']['kw']) . ' kW' : '–' ?></strong>
+        <?php if ($sValg !== ''): $se = $sam['_effekt'] ?? null; ?>
+        <strong class="el-sam"><?= $se && $se['kw'] !== null ? $f($se['kw']) . ' kW' : '–' ?></strong>
+        <?php endif; ?>
+      </div>
+    </div>
     <?php foreach ($el['rows'] as $r):
         $suffix = ['I dag' => 'i dag', 'Denne uge' => 'denne uge', 'Denne måned' => 'denne måned', 'I år' => 'i år', 'I alt' => 'i alt'][$r['label']];
         $sr = $sValg !== '' ? ($sam[$r['label']] ?? null) : null;
-        $sOk = $sr && $sr['n'] && !$r['fra_start'] && $r['label'] !== 'I alt';
-        $sNote = $sValg === '' || $sOk ? '' : ($r['label'] === 'I alt' ? 'Sammenlignes ikke – husstandene er startet på forskellige tidspunkter.'
-            : ($r['fra_start'] ? 'Dine målinger dækker ikke hele perioden.' : 'Den anden er ikke målt hele perioden.'));
+        // Den andens tal vises, når den er målt hele perioden; procenten kun når dine tal også er hele
+        $sOk = $sr && $sr['n'] && $r['label'] !== 'I alt';
+        $egenHel = !$r['fra_start'] || $el['ny_pumpe'];
+        $sNote = $sValg === '' ? '' : ($r['label'] === 'I alt' ? 'Sammenlignes ikke – husstandene er startet på forskellige tidspunkter.'
+            : (!$sOk ? 'Den anden er ikke målt hele perioden.' : (!$egenHel ? 'Dine målinger dækker ikke hele perioden – ingen procent.' : '')));
+        $pp = fn(?float $a, ?float $b) => $egenHel ? $pct($a, $b) : '';
         // Kolonne med sammenligningstal (tom uden sammenligning)
         $sc = function (string $txt) use ($sValg): string {
             return $sValg === '' ? '' : '<strong class="el-sam">' . $txt . '</strong>';
         };
     ?>
     <div class="el-box<?= $sValg !== '' ? ' sam' : '' ?>">
-      <div class="el-row"><span>Energiforbrug <?= h($suffix) ?><?= $r['fra_start'] ? ' *' : '' ?></span><strong><?= $fk($r['forbrug']) ?></strong><?= $sc($sOk ? $fk($sr['forbrug']) . $pct($r['forbrug'], $sr['forbrug']) : '–') ?></div>
-      <div class="el-row"><span>Energiproduktion <?= h($suffix) ?><?= $r['fra_start'] ? ' *' : '' ?></span><strong><?= $fk($r['produktion']) ?></strong><?= $sc($sOk ? $fk($sr['produktion']) . $pct($r['produktion'], $sr['produktion']) : '–') ?></div>
+      <div class="el-row"><span>Energiforbrug <?= h($suffix) ?><?= $r['fra_start'] ? ' *' : '' ?></span><strong><?= $fk($r['forbrug']) ?></strong><?= $sc($sOk ? $fk($sr['forbrug']) . $pp($r['forbrug'], $sr['forbrug']) : '–') ?></div>
+      <div class="el-row"><span>Energiproduktion <?= h($suffix) ?><?= $r['fra_start'] ? ' *' : '' ?></span><strong><?= $fk($r['produktion']) ?></strong><?= $sc($sOk ? $fk($sr['produktion']) . $pp($r['produktion'], $sr['produktion']) : '–') ?></div>
       <?php if ($sValg === ''): ?>
       <div class="el-row el-extra">
         <span>COP <?= $f($r['cop'], 2) ?></span>
@@ -488,7 +494,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
       </div>
       <?php else: ?>
       <div class="el-row el-extra"><span>COP</span><strong><?= $f($r['cop'], 2) ?></strong><?= $sc($sOk ? $f($sr['cop'], 2) : '–') ?></div>
-      <div class="el-row el-extra"><span>Pris for el</span><strong><?= $r['kr'] !== null ? $f($r['kr'], 2) . ' kr' : '–' ?></strong><?= $sc($sOk && $sr['kr'] !== null ? $f($sr['kr'], 2) . ' kr' . $pct($r['kr'], $sr['kr']) : '–') ?></div>
+      <div class="el-row el-extra"><span>Pris for el</span><strong><?= $r['kr'] !== null ? $f($r['kr'], 2) . ' kr' : '–' ?></strong><?= $sc($sOk && $sr['kr'] !== null ? $f($sr['kr'], 2) . ' kr' . $pp($r['kr'], $sr['kr']) : '–') ?></div>
       <?php if ($sNote !== ''): ?><div class="el-note hint"><?= h($sNote) ?></div><?php endif; ?>
       <?php if ($sOk && $sValg === 'gns'): ?><div class="el-note hint">Gennemsnit af <?= (int)$sr['n'] ?> husstand<?= $sr['n'] === 1 ? '' : 'e' ?>.</div><?php endif; ?>
       <?php endif; ?>
@@ -506,7 +512,9 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
         · ændret i myUplink <?= h(date('d-m H:i', (int)$cp['ts'])) ?> · hentet <?= h(date('d-m H:i', (int)$cp['updated'])) ?>
       <?php endforeach; ?>
       <?php if (array_filter(array_column($el['rows'], 'fra_start'))): ?>
-        <br>* Målingerne startede <?= h(date('d-m-Y H:i', (int)$el['first'])) ?>. For perioder der begynder før, regnes fra tællerens start (0), ligesom appen gør for en ny varmepumpe.
+        <br>* Målingerne startede <?= h(date('d-m-Y H:i', (int)$el['first'])) ?>. <?= $el['ny_pumpe']
+            ? 'For perioder der begynder før, regnes fra tællerens start (0), ligesom appen gør for en ny varmepumpe.'
+            : 'For perioder der begynder før, tælles kun det, der er målt siden.' ?>
       <?php endif; ?>
     </p>
   </section>
