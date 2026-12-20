@@ -431,6 +431,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     }
     $sam = $sValg !== '' ? energilog_sammenlign($sValg, nummer()) : [];
     $samNavn = $sValg === 'gns' ? 'gns. af andre husstande' : ($sValg !== '' ? $husNavn((int)$sValg) : '');
+    $ikonGulT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 1.5 21h21z" fill="#e0b000" stroke="#a07c00" stroke-width="1" stroke-linejoin="round"/><path d="M12 9v5.5" stroke="#1d1d1d" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.3" fill="#1d1d1d"/></svg>';
     $pct = function (?float $egen, ?float $anden): string {
         if ($egen === null || $anden === null || $anden < 0.05) {
             return '';
@@ -476,17 +477,31 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
         // Den andens tal vises, når den er målt hele perioden; procenten kun når dine tal også er hele
         $sOk = $sr && $sr['n'] && $r['label'] !== 'I alt';
         $egenHel = !$r['fra_start'] || $el['ny_pumpe'];
+        $andenHel = $sOk && !$sr['ufuld'];
+        // Gul trekant ved den andens tal, når den ikke er målt hele perioden – tallet vises stadig
+        $trekant = '';
+        if ($sOk && !$andenHel) {
+            $tt = $sValg === 'gns' && $sr['n'] > 1
+                ? $sr['ufuld'] . ' af ' . $sr['n'] . ' husstande er ikke målt hele perioden'
+                : 'Den anden er ikke målt hele perioden';
+            $trekant = '<span class="afv-ikon afv-gul el-trekant" role="img" title="' . h($tt) . '" aria-label="' . h($tt) . '">' . $ikonGulT . '</span>';
+        }
         $sNote = $sValg === '' ? '' : ($r['label'] === 'I alt' ? 'Sammenlignes ikke – husstandene er startet på forskellige tidspunkter.'
-            : (!$sOk ? 'Den anden er ikke målt hele perioden.' : (!$egenHel ? 'Dine målinger dækker ikke hele perioden – ingen procent.' : '')));
-        $pp = fn(?float $a, ?float $b) => $egenHel ? $pct($a, $b) : '';
+            : (!$sOk ? 'Ingen tal for ' . $samNavn . ' i perioden.' : (!$egenHel ? 'Dine målinger dækker ikke hele perioden – ingen procent.' : '')));
+        $sNoteHtml = h($sNote);
+        if ($sOk && !$andenHel) {
+            $sNoteHtml = trim($sNoteHtml . ' <span class="afv-ikon afv-gul">' . $ikonGulT . '</span> '
+                . h($sValg === 'gns' && $sr['n'] > 1 ? $sr['ufuld'] . ' af ' . $sr['n'] . ' husstande er ikke målt hele perioden.' : 'Den anden er ikke målt hele perioden.'));
+        }
+        $pp = fn(?float $a, ?float $b) => $egenHel && $andenHel ? $pct($a, $b) : '';
         // Kolonne med sammenligningstal (tom uden sammenligning)
         $sc = function (string $txt) use ($sValg): string {
             return $sValg === '' ? '' : '<strong class="el-sam">' . $txt . '</strong>';
         };
     ?>
     <div class="el-box<?= $sValg !== '' ? ' sam' : '' ?>">
-      <div class="el-row"><span>Energiforbrug <?= h($suffix) ?><?= $r['fra_start'] ? ' *' : '' ?></span><strong><?= $fk($r['forbrug']) ?></strong><?= $sc($sOk ? $fk($sr['forbrug']) . $pp($r['forbrug'], $sr['forbrug']) : '–') ?></div>
-      <div class="el-row"><span>Energiproduktion <?= h($suffix) ?><?= $r['fra_start'] ? ' *' : '' ?></span><strong><?= $fk($r['produktion']) ?></strong><?= $sc($sOk ? $fk($sr['produktion']) . $pp($r['produktion'], $sr['produktion']) : '–') ?></div>
+      <div class="el-row"><span>Energiforbrug <?= h($suffix) ?><?= $r['fra_start'] ? ' *' : '' ?></span><strong><?= $fk($r['forbrug']) ?></strong><?= $sc($sOk ? $trekant . $fk($sr['forbrug']) . $pp($r['forbrug'], $sr['forbrug']) : '–') ?></div>
+      <div class="el-row"><span>Energiproduktion <?= h($suffix) ?><?= $r['fra_start'] ? ' *' : '' ?></span><strong><?= $fk($r['produktion']) ?></strong><?= $sc($sOk ? $trekant . $fk($sr['produktion']) . $pp($r['produktion'], $sr['produktion']) : '–') ?></div>
       <?php if ($sValg === ''): ?>
       <div class="el-row el-extra">
         <span>COP <?= $f($r['cop'], 2) ?></span>
@@ -495,7 +510,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
       <?php else: ?>
       <div class="el-row el-extra"><span>COP</span><strong><?= $f($r['cop'], 2) ?></strong><?= $sc($sOk ? $f($sr['cop'], 2) : '–') ?></div>
       <div class="el-row el-extra"><span>Pris for el</span><strong><?= $r['kr'] !== null ? $f($r['kr'], 2) . ' kr' : '–' ?></strong><?= $sc($sOk && $sr['kr'] !== null ? $f($sr['kr'], 2) . ' kr' . $pp($r['kr'], $sr['kr']) : '–') ?></div>
-      <?php if ($sNote !== ''): ?><div class="el-note hint"><?= h($sNote) ?></div><?php endif; ?>
+      <?php if ($sNoteHtml !== ''): ?><div class="el-note hint"><?= $sNoteHtml ?></div><?php endif; ?>
       <?php if ($sOk && $sValg === 'gns'): ?><div class="el-note hint">Gennemsnit af <?= (int)$sr['n'] ?> husstand<?= $sr['n'] === 1 ? '' : 'e' ?>.</div><?php endif; ?>
       <?php endif; ?>
     </div>

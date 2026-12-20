@@ -1656,8 +1656,8 @@ function energilog_for(int $nr): array
 
 /**
  * Tal at sammenligne med: én husstand ($valg = nummer) eller gennemsnittet af alle andre ('gns').
- * En periode tæller kun med for en husstand, der har målinger for hele perioden.
- * Returnerer [label => ['forbrug', 'produktion', 'cop', 'kr', 'n']] – n = antal husstande i tallet.
+ * Returnerer [label => ['forbrug', 'produktion', 'cop', 'kr', 'n', 'ufuld']] – n = antal husstande i tallet,
+ * ufuld = antal af dem, der ikke er målt hele perioden.
  */
 function energilog_sammenlign(string $valg, int $egen): array
 {
@@ -1673,10 +1673,14 @@ function energilog_sammenlign(string $valg, int $egen): array
         }
         foreach ($el['rows'] as $r) {
             $s = &$sum[$r['label']];
-            $s ??= ['forbrug' => [], 'produktion' => [], 'kr' => []];
-            // Ny pumpe: perioder før målingerne er regnet fra tællerens start og dermed hele
-            if (($r['fra_start'] && !$el['ny_pumpe']) || $r['label'] === 'I alt') {
-                continue; // ikke målt hele perioden – kan ikke sammenlignes
+            $s ??= ['forbrug' => [], 'produktion' => [], 'kr' => [], 'ufuld' => 0];
+            if ($r['label'] === 'I alt') {
+                continue; // husstandene er startet på forskellige tidspunkter
+            }
+            // Ikke målt hele perioden (ny pumpe tæller som hel: regnet fra tællerens start). Tallet
+            // bruges stadig, men markeres.
+            if ($r['fra_start'] && !$el['ny_pumpe']) {
+                $s['ufuld']++;
             }
             foreach (['forbrug', 'produktion', 'kr'] as $k) {
                 if ($r[$k] !== null) {
@@ -1692,7 +1696,8 @@ function energilog_sammenlign(string $valg, int $egen): array
         $u = $gns($s['forbrug']);
         $p = $gns($s['produktion']);
         $out[$label] = ['forbrug' => $u, 'produktion' => $p, 'kr' => $gns($s['kr']),
-            'cop' => $u !== null && $p !== null && $u > 0.05 ? $p / $u : null, 'n' => count($s['forbrug'])];
+            'cop' => $u !== null && $p !== null && $u > 0.05 ? $p / $u : null, 'n' => count($s['forbrug']),
+            'ufuld' => $s['ufuld']];
     }
     $out['_effekt'] = ['kw' => $effekt ? array_sum($effekt) / count($effekt) : null, 'n' => count($effekt)];
     return $out;
