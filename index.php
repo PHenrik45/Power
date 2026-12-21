@@ -259,7 +259,9 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     <a href="?side=temperaturer" class="<?= $side === 'temperaturer' ? 'on' : '' ?>">Temperaturer</a>
     <a href="?side=ventilation" class="<?= $side === 'ventilation' ? 'on' : '' ?>">Ventilation</a>
     <a href="?side=varmekreds" class="<?= $side === 'varmekreds' ? 'on' : '' ?>">Varmekreds</a>
+    <?php if (!delt()): ?>
     <a href="?side=gulvvarme" class="<?= $side === 'gulvvarme' ? 'on' : '' ?>">Gulvvarme</a>
+    <?php endif; ?>
     <a href="?side=alle" class="<?= $side === 'alle' ? 'on' : '' ?>">Alle parametre</a>
     <?php if (!offentlig()): ?>
     <a href="?side=indstillinger" class="<?= $side === 'indstillinger' ? 'on' : '' ?>">Indstillinger</a>
@@ -583,6 +585,12 @@ if (count($husMul) > 1 || ($husMul && Nummer::egen() === null)):
       <?php if (!offentlig()): ?>Vælg selv under <a href="?side=indstillinger">Indstillinger</a>.<?php endif; ?></p>
   </section>
 
+<?php elseif ($side === 'gulvvarme' && !Gulvvarme::maaSes()): ?>
+  <section class="card gulvvarme">
+    <h2>Gulvvarme</h2>
+    <p>Gulvvarme er privat og vises kun for husstanden selv.<?php if (viser_anden() && Nummer::egen() !== null): ?>
+      <a href="?side=gulvvarme&amp;hus=<?= (int)Nummer::egen() ?>">Vis min egen gulvvarme</a><?php endif; ?></p>
+  </section>
 <?php elseif ($side === 'gulvvarme'):
     $perioder = ['dag' => ['Døgn', 86400, 600], 'uge' => ['Uge', 7 * 86400, 3600], 'maaned' => ['Måned', 30 * 86400, 3 * 3600]];
     $periode = isset($perioder[$_GET['periode'] ?? '']) ? $_GET['periode'] : 'dag';
