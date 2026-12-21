@@ -1498,32 +1498,176 @@ function power_kwh_hourly(int $id, array $points, int $from, int $to): array
 }
 
 /* ---------------------------------------------------------------------------
- * Varmekreds (tilstoppet varmekreds): GP1-hastighed og BT12 − BT3
+ * Varmekreds: GP1-hastighed, flow (BF1), fremløb/retur, gradminutter og kompressor
  * ------------------------------------------------------------------------- */
 
-/** Id'er for GP1 (%), BT12 og BT3 – fra config ('gp1_id', 'bt12_id', 'bt3_id') eller efter navn. */
+/**
+ * Id'er til varmekreds-siden – fra Indstillinger eller efter navn.
+ * gp1, bt12, bt3, flow (l/min), hz (kompressorfrekvens), dm (gradminutter), prio (driftsprioritering).
+ */
 function heating_circuit_ids(array $points): array
 {
-    $pick = function (string $cfgKey, string $re, array $units) use ($points): ?int {
+    $navn = fn(int $id) => str_replace("\u{AD}", '', (string)$points[$id]['name']);
+    // $skrivbar: også indstillinger, der kun gemmes ved ændring (gradminutter, driftsprioritering)
+    $pick = function (string $cfgKey, string $re, ?array $units, callable $rank, bool $skrivbar = false, string $skip = '')
+        use ($points, $navn): ?int {
         $c = opt_id($cfgKey);
         if ($c !== '' && isset($points[(int)$c])) {
             return (int)$c;
         }
-        $ids = find_points($points, $re, $units);
-        // foretræk den faktiske hastighed frem for en indstilling/status
-        // (målinger, der gemmes hver gang, frem for indstillinger der kun gemmes ved ændring)
-        $rank = fn($id) => (int)!preg_match('/hastighed|speed/iu', str_replace("\u{AD}", '', $points[$id]['name']))
-            + 2 * (int)$points[$id]['writable'];
-        usort($ids, fn($a, $b) => $rank($a) <=> $rank($b));
+        $ids = [];
+        foreach ($points as $id => $p) {
+            if ((!$skrivbar && $p['writable']) || $p['value'] === null || ($units !== null && !in_array($p['unit'], $units, true))) {
+                continue;
+            }
+            if (preg_match($re, $navn((int)$id)) && ($skip === '' || !preg_match($skip, $navn((int)$id)))) {
+                $ids[] = (int)$id;
+            }
+        }
+        usort($ids, fn($a, $b) => [$rank($a), $a] <=> [$rank($b), $b]);
         return $ids[0] ?? null;
     };
-    return [
-        'gp1'  => $pick('gp1_id', '/\bGP1\b/u', ['%']),
-        'bt12' => $pick('bt12_id', '/\bBT12\b/u', ['°C']),
-        'bt3'  => $pick('bt3_id', '/\bBT3\b/u', ['°C']),
+    $ingen = fn($id) => 0;
+    $ids = [
+        // foretræk den faktiske hastighed (måles hver gang) frem for status/indstilling
+        'gp1'  => $pick('gp1_id', '/\bGP1\b/u', ['%'],
+            fn($id) => (int)!preg_match('/hastighed|speed/iu', $navn($id)) + 2 * (int)$points[$id]['writable']),
+        'bt12' => $pick('bt12_id', '/\bBT12\b/u', ['°C'], $ingen),
+        'bt3'  => $pick('bt3_id', '/\bBT3\b/u', ['°C'], $ingen),
+        'flow' => $pick('flow_id', '/\bBF1\b|flowmåler|flow ?meter/iu', ['l/min', 'l/h'],
+            fn($id) => (int)(bool)preg_match('/input|linbus/iu', $navn($id))),
+        'hz'   => find_point($points, 'kompressor_id', '/kompressor.*frekv|compressor.*freq/iu', ['Hz']),
+        'dm'   => $pick('dm_id', '/gradminut|degree ?minut/iu', ['DM'], $ingen, true, '/start|tilskud|addition|diff|interval/iu'),
+        'prio' => $pick('prio_id', '/driftsprioritering|priority/iu', null,
+            fn($id) => (int)empty($points[$id]['enum_values']), true, '/demand|behov|varmtvand|hot water/iu'),
     ];
+    // talværdien for "Varme" i driftsprioriteringen (NIBE: 1)
+    $ids['prio_varme'] = null;
+    if ($ids['prio'] !== null) {
+        foreach (json_decode((string)($points[$ids['prio']]['enum_values'] ?? ''), true) ?: [] as $e) {
+            if (preg_match('/^(varme|heat|heating)$/iu', trim((string)($e['text'] ?? '')))) {
+                $ids['prio_varme'] = (float)$e['value'];
+            }
+        }
+        if ($ids['prio_varme'] === null) {
+            $ids['prio'] = null; // ukendt kodning: brug den ikke
+        }
+    }
+    return $ids;
 }
 
+/** Varmeeffekt ud fra flow og temperaturforskel (vand: 4,18 kJ/kg·K). */
+function kreds_effekt(?float $flowLmin, ?float $dt): ?float
+{
+    return $flowLmin === null || $dt === null ? null : $flowLmin / 60 * 4.18 * $dt;
+}
+
+/**
+ * Dag for dag de seneste $dage dage: gennemsnit af GP1, flow, BT12 − BT3, kompressorfrekvens og
+ * beregnet varmeeffekt – kun målinger mens kompressoren kører på varme (ikke varmtvand), så dagene
+ * kan sammenlignes. 'flow_pr_gp1' = l/min pr. 10 % pumpehastighed: falder det over dage ved samme
+ * pumpehastighed, er modstanden i kredsen steget. $flowFaktor omregner flowet til l/min.
+ */
+function varmekreds_dage(array $ids, int $dage = 30, float $flowFaktor = 1.0): array
+{
+    $need = array_filter([$ids['gp1'], $ids['flow'], $ids['bt12'], $ids['bt3'], $ids['hz']]);
+    if (count($need) < 5) {
+        return [];
+    }
+    $from = strtotime('today', time()) - ($dage - 1) * 86400;
+    $ph = implode(',', array_fill(0, count($need), '?'));
+    $st = db()->prepare('SELECT parameter_id, ts, value FROM ' . t('Readings') . " WHERE nummer = ? AND parameter_id IN ($ph) AND ts >= ? ORDER BY ts");
+    $st->execute(array_merge([nummer()], array_values($need), [$from]));
+    $byTs = [];
+    foreach ($st as $r) {
+        $byTs[(int)$r['ts']][(int)$r['parameter_id']] = (float)$r['value'];
+    }
+
+    // driftsprioritering gemmes kun ved ændring: tag seneste værdi før hvert tidspunkt
+    $prio = [];
+    if ($ids['prio'] !== null) {
+        $b = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE nummer = ? AND parameter_id = ? AND ts < ? ORDER BY ts DESC LIMIT 1');
+        $b->execute([nummer(), $ids['prio'], $from]);
+        $prio = $b->fetchAll(PDO::FETCH_NUM);
+        $a = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE nummer = ? AND parameter_id = ? AND ts >= ? ORDER BY ts');
+        $a->execute([nummer(), $ids['prio'], $from]);
+        $prio = array_merge($prio, $a->fetchAll(PDO::FETCH_NUM));
+    }
+
+    $days = [];
+    $pi = 0;
+    $cur = null;
+    foreach ($byTs as $ts => $v) {
+        while ($pi < count($prio) && (int)$prio[$pi][0] <= $ts) {
+            $cur = (float)$prio[$pi][1];
+            $pi++;
+        }
+        if ($prio && $cur !== $ids['prio_varme']) {
+            continue; // ikke varmedrift (fra, varmtvand, …)
+        }
+        if (count($v) < 5 || $v[$ids['hz']] < 1 || $v[$ids['gp1']] <= 0) {
+            continue; // kompressoren står stille eller mangler målinger
+        }
+        $flow = $v[$ids['flow']] * $flowFaktor;
+        $dt = $v[$ids['bt12']] - $v[$ids['bt3']];
+        $d = date('Y-m-d', $ts);
+        $days[$d] ??= ['dato' => $d, 'n' => 0, 'gp1' => 0.0, 'flow' => 0.0, 'dt' => 0.0, 'hz' => 0.0, 'kw' => 0.0];
+        $days[$d]['n']++;
+        $days[$d]['gp1'] += $v[$ids['gp1']];
+        $days[$d]['flow'] += $flow;
+        $days[$d]['dt'] += $dt;
+        $days[$d]['hz'] += $v[$ids['hz']];
+        $days[$d]['kw'] += kreds_effekt($flow, $dt);
+    }
+    foreach ($days as &$d) {
+        foreach (['gp1', 'flow', 'dt', 'hz', 'kw'] as $k) {
+            $d[$k] = round($d[$k] / $d['n'], 2);
+        }
+        $d['flow_pr_gp1'] = $d['gp1'] > 0 ? round($d['flow'] / $d['gp1'] * 10, 2) : null;
+    }
+    unset($d);
+    ksort($days);
+    return array_values($days);
+}
+
+/**
+ * Vurdering af udviklingen: sammenlign flow pr. pumpehastighed de seneste 3 dage med de
+ * foregående dage. Kun dage med mindst 6 målinger i varmedrift tæller.
+ * Returnerer ['niveau' => 'ok'|'gul'|'roed'|'ukendt', 'tekst' => …, 'aendring' => % eller null].
+ */
+function varmekreds_vurdering(array $dage): array
+{
+    $gode = array_values(array_filter($dage, fn($d) => $d['n'] >= 6 && $d['flow_pr_gp1'] !== null));
+    if (count($gode) < 6) {
+        return ['niveau' => 'ukendt', 'aendring' => null,
+            'tekst' => 'Der er endnu ikke nok dage med varmedrift til at vurdere udviklingen (kræver mindst 6).'];
+    }
+    $med = function (array $a): float {
+        sort($a);
+        $n = count($a);
+        return $n % 2 ? $a[intdiv($n, 2)] : ($a[$n / 2 - 1] + $a[$n / 2]) / 2;
+    };
+    $nye = array_slice($gode, -3);
+    $gamle = array_slice($gode, 0, -3);
+    $ref = $med(array_column($gamle, 'flow_pr_gp1'));
+    $nu = $med(array_column($nye, 'flow_pr_gp1'));
+    if ($ref <= 0) {
+        return ['niveau' => 'ukendt', 'aendring' => null, 'tekst' => 'Kan ikke beregne en sammenligning.'];
+    }
+    $pct = ($nu - $ref) / $ref * 100;
+    $tal = number_format(abs($pct), 0, ',', '.') . ' %';
+    if ($pct <= -25) {
+        return ['niveau' => 'roed', 'aendring' => $pct, 'tekst' => "Flowet ved samme pumpehastighed er faldet $tal de seneste 3 dage i forhold til før. "
+            . 'Det tyder på øget modstand i vandkredsen – fx et snavsfilter, luft eller en ventil, der er lukket. Tjek snavsfilteret.'];
+    }
+    if ($pct <= -12) {
+        return ['niveau' => 'gul', 'aendring' => $pct, 'tekst' => "Flowet ved samme pumpehastighed er faldet $tal de seneste 3 dage i forhold til før. "
+            . 'Hold øje med, om det fortsætter. Lukkede gulvvarmekredse (termostater) kan også give et fald.'];
+    }
+    return ['niveau' => 'ok', 'aendring' => $pct, 'tekst' => 'Flowet ved samme pumpehastighed er stabilt'
+        . ($pct >= 0 ? ' (' . ($pct >= 0.5 ? '+' : '') . number_format($pct, 0, ',', '.') . ' %)' : " (−$tal)")
+        . ' i forhold til de foregående dage – ingen tegn på, at kredsen stopper til.'];
+}
 
 /** Id for udetemperaturen (BT1) – samme valg som nøgletallene. */
 function outdoor_id(array $points): ?int

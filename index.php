@@ -45,6 +45,9 @@ const INDSTILLING_FELTER = [
         'gp1_id'             => ['Varmekreds: GP1 hastighed', 'id', ''],
         'bt12_id'            => ['Varmekreds: BT12', 'id', ''],
         'bt3_id'             => ['Varmekreds: BT3', 'id', ''],
+        'flow_id'            => ['Varmekreds: flow BF1', 'id', ''],
+        'dm_id'              => ['Varmekreds: gradminutter', 'id', ''],
+        'prio_id'            => ['Varmekreds: driftsprioritering', 'id', ''],
         'hurtig_ids'         => ['Hurtig opsamling', 'ids', 'Ekstra parametre der hentes hvert minut'],
     ],
 ];
@@ -359,29 +362,68 @@ if (del_noegle() !== null) { ob_start('del_links'); }
   </section>
 <?php elseif ($side === 'varmekreds'):
     $vk = heating_circuit_ids($points);
+    $num = fn(?int $id) => $id !== null && $points[$id]['value'] !== null ? (float)$points[$id]['value'] : null;
     $val = fn(?int $id) => $id !== null ? point_display($points[$id]) : '–';
     $nm  = fn(?int $id) => $id !== null ? $points[$id]['name'] . " ($id)" : 'ikke fundet';
-    $diff = $vk['bt12'] !== null && $vk['bt3'] !== null && $points[$vk['bt12']]['value'] !== null && $points[$vk['bt3']]['value'] !== null
-        ? (float)$points[$vk['bt12']]['value'] - (float)$points[$vk['bt3']]['value'] : null;
+    $f   = fn(?float $v, int $d = 1, string $u = '') => $v === null ? '–' : number_format($v, $d, ',', '.') . ($u !== '' ? " $u" : '');
+    $flowFaktor = $vk['flow'] !== null && $points[$vk['flow']]['unit'] === 'l/h' ? 1 / 60 : 1.0;
+    $flowNu = $num($vk['flow']) !== null ? $num($vk['flow']) * $flowFaktor : null;
+    $gp1Nu  = $num($vk['gp1']);
+    $hzNu   = $num($vk['hz']);
+    $diff   = $num($vk['bt12']) !== null && $num($vk['bt3']) !== null ? $num($vk['bt12']) - $num($vk['bt3']) : null;
+    $kwNu   = kreds_effekt($flowNu, $diff);
+    $varmeNu = $vk['prio'] === null || $num($vk['prio']) === $vk['prio_varme'];
+    $vkDage = varmekreds_dage($vk, 30, $flowFaktor);
+    $vurd   = varmekreds_vurdering($vkDage);
+    $refs   = array_values(array_filter(array_column(array_filter($vkDage, fn($d) => $d['n'] >= 6), 'flow_pr_gp1')));
+    sort($refs);
+    $ref    = $refs ? $refs[intdiv(count($refs), 2)] : null;
+    $prNu   = $flowNu !== null && $gp1Nu > 0 ? $flowNu / $gp1Nu * 10 : null;
+
+    // vurdering af øjeblikket – kun meningsfuld når kompressoren kører på varme
+    if ($hzNu === null || $flowNu === null || $gp1Nu === null || $diff === null) {
+        $nuNiveau = 'ukendt'; $nuTekst = 'Der mangler målinger for at vurdere varmekredsen lige nu.';
+    } elseif ($hzNu < 1) {
+        $nuNiveau = 'ukendt'; $nuTekst = 'Kompressoren står stille, så flow og temperaturforskel siger ikke meget lige nu.';
+    } elseif (!$varmeNu) {
+        $nuNiveau = 'ukendt'; $nuTekst = 'Anlægget kører på ' . mb_strtolower($val($vk['prio'])) . ' lige nu – vurderingen gælder varmedrift.';
+    } elseif ($gp1Nu >= 70 && $ref !== null && $prNu !== null && $prNu < $ref * 0.85) {
+        $nuNiveau = 'gul'; $nuTekst = 'Høj pumpehastighed og lavere flow end normalt for den hastighed – mulig modstand eller begrænsning i vandkredsen.';
+    } elseif ($gp1Nu >= 70) {
+        $nuNiveau = 'ok'; $nuTekst = 'Pumpen arbejder hårdt, men flowet er normalt for den hastighed – ikke tegn på en blokering. GP1 regulerer selv efter behovet.';
+    } else {
+        $nuNiveau = 'ok'; $nuTekst = 'Normal varmedrift.';
+    }
+    $ikon = ['ok' => '✓', 'gul' => '⚠', 'roed' => '!', 'ukendt' => 'i'];
+    $vkJson = ['dage' => $vkDage, 'ref' => $ref];
 ?>
   <div class="ranges" role="group" aria-label="Periode">
     <?php foreach (['24h' => '24 timer', '7d' => '7 dage', '30d' => '30 dage', '1y' => '1 år'] as $k => $label): ?>
       <button type="button" data-vrange="<?= $k ?>" class="<?= $k === '24h' ? 'on' : '' ?>"><?= $label ?></button>
     <?php endforeach; ?>
   </div>
-  <section class="card" id="varmekreds" data-gp1="<?= (int)$vk['gp1'] ?>" data-bt12="<?= (int)$vk['bt12'] ?>" data-bt3="<?= (int)$vk['bt3'] ?>">
-    <h2>Tilstoppet varmekreds?</h2>
-    <p class="hint">Tegn på en tilstoppet varmekreds (snavsfilter, luft, lukkede ventiler): cirkulationspumpen GP1 skal køre
-      hurtigt for at få vandet rundt, og temperaturforskellen mellem fremløb (BT12) og retur (BT3) bliver lille.
-      Vurder kun tallene, mens kompressoren kører.</p>
+  <section class="card" id="varmekreds"<?php foreach (['gp1', 'bt12', 'bt3', 'flow', 'hz', 'dm', 'prio'] as $k): ?> data-<?= $k ?>="<?= (int)$vk[$k] ?>"<?php endforeach; ?> data-prio-varme="<?= h((string)$vk['prio_varme']) ?>" data-flow-faktor="<?= h((string)$flowFaktor) ?>">
+    <h2>Varmekreds</h2>
+    <p class="hint">Cirkulationspumpen GP1 regulerer selv sin hastighed efter anlæggets behov, så en høj hastighed (fx 80 %) er ikke i sig selv en fejl.
+      Det vigtige er, hvor meget vand den får rundt (flowet) ved en given hastighed. Tallene vurderes kun, mens kompressoren kører på varme.</p>
+
+    <div class="vk-status vk-<?= $nuNiveau ?>"><span class="vk-ikon"><?= $ikon[$nuNiveau] ?></span><div><strong>Lige nu</strong><br><?= h($nuTekst) ?></div></div>
+    <div class="vk-status vk-<?= $vurd['niveau'] ?>"><span class="vk-ikon"><?= $ikon[$vurd['niveau']] ?></span><div><strong>Udvikling over dage</strong><br><?= h($vurd['tekst']) ?></div></div>
+
     <div class="tiles">
-      <div class="tile" title="<?= h($nm($vk['gp1'])) ?>"><div class="label">GP1 hastighed nu</div><div class="value"><?= h($val($vk['gp1'])) ?></div><div class="sub">normal 50 % og derunder · over 70 % unormal</div></div>
-      <div class="tile" title="<?= h($nm($vk['bt12'])) ?>"><div class="label">BT12 fremløb kondensator</div><div class="value"><?= h($val($vk['bt12'])) ?></div></div>
-      <div class="tile" title="<?= h($nm($vk['bt3'])) ?>"><div class="label">BT3 retur</div><div class="value"><?= h($val($vk['bt3'])) ?></div></div>
-      <div class="tile<?= $diff !== null && $diff < 2 ? ' bad' : '' ?>"><div class="label">BT12 − BT3 nu</div><div class="value"><?= $diff === null ? '–' : h(number_format($diff, 1, ',', '.')) . ' °C' ?></div><div class="sub">under 2 °C unormal</div></div>
+      <div class="tile" title="<?= h($nm($vk['gp1'])) ?>"><div class="label">GP1 hastighed</div><div class="value"><?= h($val($vk['gp1'])) ?></div><div class="sub">reguleres automatisk</div></div>
+      <div class="tile" title="<?= h($nm($vk['flow'])) ?>"><div class="label">Flow (BF1)</div><div class="value"><?= h($f($flowNu, 1, 'l/min')) ?></div><div class="sub"><?= $prNu !== null ? h($f($prNu, 1)) . ' l/min pr. 10 % GP1' . ($ref !== null ? ' · normalt ' . h($f($ref, 1)) : '') : '&nbsp;' ?></div></div>
+      <div class="tile" title="<?= h($nm($vk['bt12'])) ?>"><div class="label">Fremløb (BT12)</div><div class="value"><?= h($val($vk['bt12'])) ?></div></div>
+      <div class="tile" title="<?= h($nm($vk['bt3'])) ?>"><div class="label">Retur (BT3)</div><div class="value"><?= h($val($vk['bt3'])) ?></div><div class="sub">vandet tilbage fra varmesystemet</div></div>
+      <div class="tile"><div class="label">BT12 − BT3</div><div class="value"><?= h($f($diff, 1, '°C')) ?></div><div class="sub">forskel fremløb/retur</div></div>
+      <div class="tile"><div class="label">Varmeeffekt (beregnet)</div><div class="value"><?= h($f($kwNu, 1, 'kW')) ?></div><div class="sub">flow × temperaturforskel</div></div>
+      <div class="tile" title="<?= h($nm($vk['dm'])) ?>"><div class="label">Gradminutter</div><div class="value"><?= h($val($vk['dm'])) ?></div><div class="sub">negativ = varmeunderskud</div></div>
+      <div class="tile" title="<?= h($nm($vk['hz'])) ?>"><div class="label">Kompressor</div><div class="value"><?= h($val($vk['hz'])) ?></div><div class="sub"><?= $vk['prio'] !== null ? 'drift: ' . h(mb_strtolower($val($vk['prio']))) : '&nbsp;' ?></div></div>
     </div>
 
-    <h3>Cirkulationspumpe GP1</h3>
+    <h3>Pumpehastighed og flow</h3>
+    <p class="hint">Høj GP1 med lavt flow tyder på modstand i kredsen. Høj GP1 med stabilt højt flow betyder blot, at pumpen arbejder hårdt.
+      Skraverede felter: varmtvandsproduktion.</p>
     <div class="chart"><canvas id="vk-gp1"></canvas></div>
 
     <div class="row" style="margin-top:18px">
@@ -391,9 +433,48 @@ if (del_noegle() !== null) { ob_start('del_links'); }
         <button type="button" data-vview="temps">BT12 og BT3</button>
       </span>
     </div>
+    <p class="hint">Stor temperaturforskel: lavt flow i forhold til varmeeffekten. Meget lille forskel: højt flow eller lav varmeeffekt.
+      En lille forskel er ikke i sig selv tegn på et tilstoppet filter – et tilstoppet filter giver typisk lavere flow og dermed <em>større</em> forskel.</p>
     <div class="chart"><canvas id="vk-temp"></canvas></div>
-    <p class="hint">GP1: <?= h($nm($vk['gp1'])) ?> · BT12: <?= h($nm($vk['bt12'])) ?> · BT3: <?= h($nm($vk['bt3'])) ?>.
-      Vælg selv under <a href="?side=indstillinger">Indstillinger</a>.</p>
+
+    <h3 style="margin-top:18px">Gradminutter og kompressor</h3>
+    <p class="hint">Falder gradminutterne (bliver mere negative), selvom kompressoren arbejder, vokser varmeunderskuddet – anlægget leverer ikke nok varme til huset.</p>
+    <div class="chart"><canvas id="vk-dm"></canvas></div>
+
+    <h3 style="margin-top:18px">Udvikling dag for dag</h3>
+    <p class="hint">Gennemsnit kun mens kompressoren kører på varme. Falder flowet pr. pumpehastighed over flere dage, kan kredsen være ved at stoppe til.</p>
+    <?php if (!$vkDage): ?>
+      <p class="hint">Ingen dage med varmedrift endnu.</p>
+    <?php else: ?>
+    <div class="chart"><canvas id="vk-dage"></canvas></div>
+    <div class="table-wrap"><table class="vk-tabel">
+      <thead><tr><th>Dato</th><th>Målinger</th><th>GP1</th><th>Flow</th><th>Flow pr. 10 % GP1</th><th>BT12 − BT3</th><th>Effekt</th><th>Kompressor</th></tr></thead>
+      <tbody>
+      <?php foreach (array_reverse(array_slice($vkDage, -14)) as $d): ?>
+        <tr<?= $d['n'] < 6 ? ' class="faa"' : '' ?>><td><?= h(date('d-m-Y', strtotime($d['dato']))) ?></td><td><?= (int)$d['n'] ?></td>
+          <td><?= h($f($d['gp1'], 0, '%')) ?></td><td><?= h($f($d['flow'], 1, 'l/min')) ?></td><td><?= h($f($d['flow_pr_gp1'], 2)) ?></td>
+          <td><?= h($f($d['dt'], 1, '°C')) ?></td><td><?= h($f($d['kw'], 1, 'kW')) ?></td><td><?= h($f($d['hz'], 0, 'Hz')) ?></td></tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table></div>
+    <?php endif; ?>
+    <script type="application/json" id="vk-data"><?= json_encode($vkJson, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script>
+
+    <h3 style="margin-top:18px">Sådan læses tallene</h3>
+    <div class="table-wrap"><table class="vk-tabel">
+      <thead><tr><th>Observation</th><th>Mulig forklaring</th></tr></thead>
+      <tbody>
+        <tr><td>Høj GP1 + lavt flow</td><td>Modstand eller begrænsning i vandkredsen (snavsfilter, luft, lukkede ventiler)</td></tr>
+        <tr><td>Høj GP1 + stabilt højt flow</td><td>Pumpen arbejder hårdt, men der er ikke nødvendigvis en blokering</td></tr>
+        <tr><td>Stor temperaturforskel</td><td>Lav gennemstrømning i forhold til varmeeffekten</td></tr>
+        <tr><td>Meget lille temperaturforskel</td><td>Høj gennemstrømning eller lav varmeeffekt</td></tr>
+        <tr><td>Flow falder over flere dage</td><td>Mulig tilstopning eller ændring i hydraulikken (fx lukkede gulvvarmekredse)</td></tr>
+        <tr><td>Gradminutter falder trods kompressordrift</td><td>Varmeunderskuddet vokser – anlægget leverer ikke nok varme</td></tr>
+      </tbody>
+    </table></div>
+    <p class="hint">GP1: <?= h($nm($vk['gp1'])) ?> · Flow: <?= h($nm($vk['flow'])) ?> · BT12: <?= h($nm($vk['bt12'])) ?> · BT3: <?= h($nm($vk['bt3'])) ?>
+      · Gradminutter: <?= h($nm($vk['dm'])) ?> · Kompressor: <?= h($nm($vk['hz'])) ?> · Drift: <?= h($nm($vk['prio'])) ?>.
+      <?php if (!offentlig()): ?>Vælg selv under <a href="?side=indstillinger">Indstillinger</a>.<?php endif; ?></p>
   </section>
 
 <?php elseif ($side === 'gulvvarme'):
