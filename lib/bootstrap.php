@@ -116,10 +116,46 @@ if (!is_cli() && empty($GLOBALS['vp_maskine'])) {
         $egen = $b['nummer'] === null ? null : (int)$b['nummer'];
         Nummer::set($egen);
         Nummer::setEgen($egen);
+        if ($egen !== null) {
+            profil_opret($egen); // første besøg: kopiér admins indstillinger som udgangspunkt
+        }
         Nummer::set(husstand_valg() ?? $egen); // valgt husstand at se data fra (kun på datasider)
         unset($b, $egen);
     }
     unset($delt);
+}
+
+// --- Ny husstand ---
+
+/**
+ * Første gang et nummer bruges, kopieres admins (ejerens nummer) indstillinger og nøgletal som
+ * udgangspunkt. Derefter er de uafhængige. Eksisterende valg overskrives aldrig, og kopieringen
+ * sker kun én gang pr. nummer (Meta 'profil_oprettet').
+ */
+function profil_opret(int $nr): void
+{
+    if ($nr <= 0 || $nr === ejer_nummer() || !empty($_SESSION['vp_profil'][$nr])) {
+        return;
+    }
+    try {
+        if (meta_get('profil_oprettet', $nr) === null) {
+            $kilde = ejer_nummer();
+            if (meta_get('indstillinger', $nr) === null) {
+                $ind = json_decode((string)meta_get('indstillinger', $kilde), true) ?: [];
+                unset($ind['mail_til']); // personlig – kopieres ikke
+                if ($ind) {
+                    meta_set('indstillinger', json_encode($ind, JSON_UNESCAPED_UNICODE), $nr);
+                }
+            }
+            if (meta_get('noegletal_valg', $nr) === null && ($kf = meta_get('noegletal_valg', $kilde)) !== null) {
+                meta_set('noegletal_valg', $kf, $nr);
+            }
+            meta_set('profil_oprettet', (string)time(), $nr);
+        }
+        $_SESSION['vp_profil'][$nr] = true;
+    } catch (Throwable $e) {
+        error_log('profil_opret: ' . $e->getMessage()); // siden virker også uden kopien
+    }
 }
 
 // --- Valg af husstand ---

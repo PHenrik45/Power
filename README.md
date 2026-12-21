@@ -45,7 +45,8 @@ Med adgang gælder: **alt skrives kun for brugerens eget nummer** (én husstand/
 (`?hus=N`, gemt i sessionen og kontrolleret mod listen over aktive husstande hver gang). Data hentes så
 fra den husstand (`Nummer::get()`), mens indstillinger, parametervalg og nøgletal altid er brugerens egne
 (`Nummer::egen()`) og kun kan ændres af husstanden selv. Indstillinger og Administration viser altid eget
-nummer. Gulvvarme er privat og vises kun for husstanden selv (ikke for andre husstande, admin eller delingslinks).
+nummer. Gulvvarme er privat og vises kun for husstanden selv og via husstandens egne delingslinks (ikke for andre husstande eller admin).
+Første gang et nummer bruges, kopieres ejerens indstillinger (undtagen alarmmail) og nøgletal som udgangspunkt (`profil_opret()`); derefter er de uafhængige.
 Brugere, hvis egen pumpe ikke er forbundet, ser ingen data – heller ikke andres. Admin uden eget
 nummer vælger husstanden i listen.
 

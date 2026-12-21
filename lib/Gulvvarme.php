@@ -86,12 +86,15 @@ final class Gulvvarme
 
     /** Seneste måling pr. termostat. */
     /**
-     * Gulvvarme er privat: kun husstanden selv ser sine rum – ikke andre husstande, admin der ser en
-     * anden husstand, eller et delingslink.
+     * Gulvvarme er privat: kun husstanden selv ser sine rum – og den, husstanden selv har givet et
+     * delingslink. Ikke andre husstande eller admin, der ser en anden husstand.
      */
     public static function maaSes(): bool
     {
-        return delt() === null && Nummer::egen() !== null && Nummer::get() === Nummer::egen();
+        if (delt() !== null) {
+            return Nummer::get() === (int)delt()['nummer']; // husstandens eget link
+        }
+        return Nummer::egen() !== null && Nummer::get() === Nummer::egen();
     }
 
     public static function seneste(): array
