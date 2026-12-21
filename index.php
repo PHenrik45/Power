@@ -5,7 +5,7 @@ require __DIR__ . '/lib/Elpris.php';
 require __DIR__ . '/lib/MyUplink.php';
 require __DIR__ . '/lib/Gulvvarme.php';
 
-$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'energilog', 'historik', 'varmekreds', 'gulvvarme', 'indstillinger', 'temperaturer', 'ventilation'], true) ? $_GET['side'] : 'oversigt';
+$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'oversigt', 'historik', 'varmekreds', 'gulvvarme', 'indstillinger', 'temperaturer', 'ventilation'], true) ? $_GET['side'] : 'energilog';
 $error = null;
 $points = $members = $alarms = $history = [];
 $lastCollect = null;
@@ -221,7 +221,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
   <nav>
     <a href="?side=energilog" class="<?= $side === 'energilog' ? 'on' : '' ?>">Energilog</a>
     <a href="?side=elpris" class="<?= $side === 'elpris' ? 'on' : '' ?>">Elpris</a>
-    <a href="./" class="<?= $side === 'oversigt' ? 'on' : '' ?>">Oversigt</a>
+    <a href="?side=oversigt" class="<?= $side === 'oversigt' ? 'on' : '' ?>">Oversigt</a>
     <a href="?side=historik" class="<?= $side === 'historik' ? 'on' : '' ?>">Historik</a>
     <a href="?side=temperaturer" class="<?= $side === 'temperaturer' ? 'on' : '' ?>">Temperaturer</a>
     <a href="?side=ventilation" class="<?= $side === 'ventilation' ? 'on' : '' ?>">Ventilation</a>
