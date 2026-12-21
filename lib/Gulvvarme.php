@@ -85,8 +85,20 @@ final class Gulvvarme
     }
 
     /** Seneste måling pr. termostat. */
+    /**
+     * Gulvvarme er privat: kun husstanden selv ser sine rum – ikke andre husstande, admin der ser en
+     * anden husstand, eller et delingslink.
+     */
+    public static function maaSes(): bool
+    {
+        return delt() === null && Nummer::egen() !== null && Nummer::get() === Nummer::egen();
+    }
+
     public static function seneste(): array
     {
+        if (!self::maaSes()) {
+            return [];
+        }
         $st = db()->prepare('SELECT g.* FROM ' . t('Gulvvarme') . ' g
             JOIN (SELECT termostat, MAX(ts) AS ts FROM ' . t('Gulvvarme') . ' WHERE nummer = ? GROUP BY termostat) m
               ON m.termostat = g.termostat AND m.ts = g.ts
@@ -101,6 +113,9 @@ final class Gulvvarme
      */
     public static function serie(int $from, int $to, int $spand): array
     {
+        if (!self::maaSes()) {
+            return [];
+        }
         $st = db()->prepare('SELECT termostat, ts - MOD(ts, ?) AS t, AVG(rum) AS rum, AVG(setpunkt) AS sp, AVG(varme) AS varme, COUNT(*) AS n
             FROM ' . t('Gulvvarme') . ' WHERE nummer = ? AND ts >= ? AND ts < ? GROUP BY termostat, t ORDER BY t');
         $st->execute([$spand, nummer(), $from, $to]);
