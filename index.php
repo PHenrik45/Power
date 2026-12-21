@@ -60,6 +60,23 @@ if (Nummer::get() === null) {
             exit('Forkert oprindelse');
         }
         $handling = (string)($_POST['handling'] ?? '');
+        if ($handling === 'del_ny' || $handling === 'del_stop') {
+            try {
+                if ($handling === 'del_stop') {
+                    del_stop();
+                    $_SESSION['vp_besked'] = ['ok' => true, 'tekst' => 'Deling er stoppet. Linkene virker ikke længere.'];
+                } elseif (data_spaerret() !== null) {
+                    $_SESSION['vp_besked'] = ['ok' => false, 'tekst' => 'Der er ingen data at dele endnu.'];
+                } else {
+                    $_SESSION['vp_del_link'] = del_ny();
+                }
+            } catch (Throwable $e) {
+                error_log('index.php deling: ' . $e->getMessage());
+                $_SESSION['vp_besked'] = ['ok' => false, 'tekst' => 'Kunne ikke lave delingslinket.'];
+            }
+            header('Location: ?side=indstillinger#deling');
+            exit;
+        }
         if ($handling === 'gulv_noegle' || $handling === 'gulv_slet') {
             try {
                 if ($handling === 'gulv_noegle') {
@@ -217,6 +234,10 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
 </header>
 
 <main>
+<?php if ($dl = delt()): ?>
+  <div class="card delt-banner">Delt visning – kun til læsning. Linket udløber kl. <?= h(date('H:i', $dl['udloeb'])) ?>.
+    <a href="?del=slut">Afslut</a></div>
+<?php endif; ?>
 <?php if ($besked): ?>
   <div class="card <?= $besked['ok'] ? 'ok' : 'alarm' ?>"><?= h($besked['tekst']) ?></div>
 <?php endif; ?>
@@ -281,6 +302,32 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     <?php endforeach; ?>
     <p><button type="submit">Gem</button></p>
   </form>
+
+  <?php $delLink = $_SESSION['vp_del_link'] ?? null; unset($_SESSION['vp_del_link']);
+        $delUrl = $delLink ? 'https://' . ($_SERVER['HTTP_HOST'] ?? '') . rtrim(dirname($_SERVER['SCRIPT_NAME'] ?? '/'), '/') . '/?del=' . $delLink[0] : null;
+        $delAktiv = del_aktiv(); ?>
+  <section class="card" id="deling">
+    <h2>Del dine data</h2>
+    <p class="hint">Lav et link, som andre kan åbne uden at være tilmeldt. Det viser kun dine data (dette nummer), kun til læsning,
+      og virker i <?= DEL_MINUTTER ?> minutter. Alle med linket kan se data, så længe det virker.</p>
+    <?php if ($delUrl): ?>
+      <p><strong>Dit delingslink</strong> – virker til kl. <?= h(date('H:i', (int)$delLink[1])) ?>:</p>
+      <p class="del-link"><input type="text" readonly value="<?= h($delUrl) ?>" class="noegle" id="del-url" onclick="this.select()">
+        <button type="button" onclick="var i=document.getElementById('del-url');i.select();(navigator.clipboard?navigator.clipboard.writeText(i.value):Promise.reject()).then(function(){this.textContent='Kopieret';}.bind(this),function(){document.execCommand('copy');})">Kopiér</button></p>
+    <?php elseif ($delAktiv): ?>
+      <p>Der er et aktivt delingslink, som virker til kl. <?= h(date('H:i', $delAktiv)) ?>.</p>
+    <?php endif; ?>
+    <form method="post" action="?side=indstillinger" class="inline">
+      <input type="hidden" name="handling" value="del_ny">
+      <button type="submit"><?= $delUrl || $delAktiv ? 'Lav et nyt link' : 'Lav delingslink' ?></button>
+    </form>
+    <?php if ($delUrl || $delAktiv): ?>
+    <form method="post" action="?side=indstillinger" class="inline">
+      <input type="hidden" name="handling" value="del_stop">
+      <button type="submit">Stop deling nu</button>
+    </form>
+    <?php endif; ?>
+  </section>
 
   <?php $gNoegle = $_SESSION['vp_gulv_noegle'] ?? null; unset($_SESSION['vp_gulv_noegle']);
         $gSidst = (int)meta_get('gulv_sidst'); ?>
@@ -416,7 +463,8 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
     $fk = fn(?float $v) => $v === null ? '–' : number_format($v, $v >= 100 ? 0 : 1, ',', '.') . ' kWh';
     $names = fn(array $ids) => implode(' + ', array_map(fn($i) => $points[$i]['name'] . " ($i)", $ids));
     // Sammenligning med en anden husstand eller gennemsnittet af alle andre
-    $andre = array_values(array_filter(husstande(), fn($n) => $n !== nummer()));
+    // Delt visning: kun den delende husstands data – ingen sammenligning med andre
+    $andre = delt() ? [] : array_values(array_filter(husstande(), fn($n) => $n !== nummer()));
     // Beskrivelsen fra admin (BrugerAdgang) – nummeret kun, hvis der ingen beskrivelse er
     $beskr = husstand_beskrivelser();
     foreach (($GLOBALS['vp_bruger']['numre'] ?? []) as $bn) {

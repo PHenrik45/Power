@@ -69,15 +69,129 @@ function kraev_skriveadgang(): void
 // Maskine-endpoints (fx gulvvarme_ind.php) godkendes med egen nøgle og sætter selv nummeret
 if (!is_cli() && empty($GLOBALS['vp_maskine'])) {
     require dirname(__DIR__, 3) . '/Web/admin/adgang.php';
-    $b = adgang_kraev(); // ukendt enhed → tilmelding, ingen adgang → 403 (begge stopper her)
-    $GLOBALS['vp_tilmeldt'] = $b;
-    $GLOBALS['vp_bruger'] = $b;
-    Nummer::set($b['nummer'] === null ? null : (int)$b['nummer']);
     if (session_status() === PHP_SESSION_NONE) {
         session_start();
     }
     header('Cache-Control: no-store');
-    unset($b);
+    $delt = del_visning(); // midlertidigt delingslink (?del=…): kun læsning af ét nummer
+    if ($delt !== null) {
+        $GLOBALS['vp_delt'] = $delt;
+        $GLOBALS['vp_tilmeldt'] = null;
+        $GLOBALS['vp_bruger'] = null;
+        $GLOBALS['vp_offentlig'] = true; // skrivebeskyttet: kraev_skriveadgang() afviser alt
+        Nummer::set($delt['nummer']);
+        header('Referrer-Policy: no-referrer');
+    } else {
+        $b = adgang_kraev(); // ukendt enhed → tilmelding, ingen adgang → 403 (begge stopper her)
+        $GLOBALS['vp_tilmeldt'] = $b;
+        $GLOBALS['vp_bruger'] = $b;
+        Nummer::set($b['nummer'] === null ? null : (int)$b['nummer']);
+        unset($b);
+    }
+    unset($delt);
+}
+
+// --- Delingslink ---
+// En bruger kan dele sit nummers data i 15 minutter med en, der ikke er tilmeldt. Nøglen står i linket;
+// Meta gemmer kun dens SHA-256 (k = 'del:<hash>', v = udløbstid) under brugerens nummer, så linket kun
+// kan vise det nummer. Linket virker kun til index.php og api.php og kun til læsning.
+const DEL_MINUTTER = 15;
+
+function del_noegle_k(string $noegle): string
+{
+    return 'del:' . substr(hash('sha256', $noegle), 0, 48);
+}
+
+/** Opretter et delingslink for det aktive nummer. Returnerer [nøgle, udløbstid]. */
+function del_ny(): array
+{
+    db()->prepare('DELETE FROM ' . t('Meta') . ' WHERE nummer = ? AND k LIKE ? AND CAST(v AS UNSIGNED) < ?')
+        ->execute([nummer(), 'del:%', time()]);
+    $noegle = 'd1_' . bin2hex(random_bytes(20));
+    $udloeb = time() + DEL_MINUTTER * 60;
+    meta_set(del_noegle_k($noegle), (string)$udloeb);
+    return [$noegle, $udloeb];
+}
+
+/** Stopper alle aktive delingslinks for det aktive nummer. */
+function del_stop(): int
+{
+    $st = db()->prepare('DELETE FROM ' . t('Meta') . ' WHERE nummer = ? AND k LIKE ?');
+    $st->execute([nummer(), 'del:%']);
+    return $st->rowCount();
+}
+
+/** Seneste udløbstid for aktive delingslinks for det aktive nummer – eller null. */
+function del_aktiv(): ?int
+{
+    $st = db()->prepare('SELECT MAX(CAST(v AS UNSIGNED)) FROM ' . t('Meta') . ' WHERE nummer = ? AND k LIKE ? AND CAST(v AS UNSIGNED) >= ?');
+    $st->execute([nummer(), 'del:%', time()]);
+    $v = $st->fetchColumn();
+    return $v ? (int)$v : null;
+}
+
+/** Gyldigt link → ['nummer', 'udloeb'], ellers null. */
+function del_find(string $noegle): ?array
+{
+    if (!preg_match('/^d1_[0-9a-f]{40}$/', $noegle)) {
+        return null;
+    }
+    $st = db()->prepare('SELECT nummer, v FROM ' . t('Meta') . ' WHERE k = ?');
+    $st->execute([del_noegle_k($noegle)]);
+    $r = $st->fetch();
+    if (!$r || (int)$r['v'] < time()) {
+        return null;
+    }
+    return ['nummer' => (int)$r['nummer'], 'udloeb' => (int)$r['v']];
+}
+
+/**
+ * Delt visning for denne forespørgsel: ?del=<nøgle> gemmes i sessionen, så graferne (api.php) og
+ * menupunkterne også virker. ?del=slut afslutter. Ugyldigt eller udløbet link: besked og stop.
+ */
+function del_visning(): ?array
+{
+    if (!in_array(basename((string)($_SERVER['SCRIPT_NAME'] ?? '')), ['index.php', 'api.php'], true)) {
+        return null;
+    }
+    if (isset($_GET['del'])) {
+        $noegle = (string)$_GET['del'];
+        unset($_SESSION['vp_del']);
+        if ($noegle === 'slut') {
+            return null;
+        }
+        $_SESSION['vp_del'] = $noegle;
+    }
+    $noegle = $_SESSION['vp_del'] ?? null;
+    if (!is_string($noegle) || $noegle === '') {
+        return null;
+    }
+    try {
+        $delt = del_find($noegle);
+    } catch (Throwable $e) {
+        error_log('del_visning: ' . $e->getMessage());
+        $delt = null;
+    }
+    if ($delt === null) {
+        unset($_SESSION['vp_del']);
+        http_response_code(410);
+        if (basename((string)($_SERVER['SCRIPT_NAME'] ?? '')) === 'api.php') {
+            header('Content-Type: application/json; charset=utf-8');
+            exit(json_encode(['error' => 'Delingslinket er udløbet'], JSON_UNESCAPED_UNICODE));
+        }
+        header('Content-Type: text/html; charset=utf-8');
+        exit('<!DOCTYPE html><html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+            . '<title>Linket er udløbet</title></head><body style="font-family:system-ui,sans-serif;max-width:520px;margin:15vh auto;padding:0 20px;color:#333">'
+            . '<h1 style="font-size:22px">Linket er udløbet</h1><p>Delingslinket virker kun i ' . DEL_MINUTTER . ' minutter, eller også er det ugyldigt eller stoppet. '
+            . 'Bed om et nyt link.</p></body></html>');
+    }
+    return $delt;
+}
+
+/** Er dette en delt visning via et delingslink? */
+function delt(): ?array
+{
+    return $GLOBALS['vp_delt'] ?? null;
 }
 
 function cfg(?string $key = null)

@@ -35,6 +35,10 @@ temperaturer, energi/effekt, drift & alarmer og ventilation med grafer.
 tilmeldingen, og en tilmeldt enhed uden adgang til projektet får adgangssystemets 403-side. Der er ingen
 offentlig visning. En tilmeldt bruger (ikke admin) ser kun data, når brugerens nummer er forbundet med myUplink.
 
+**Delingslink:** Under Indstillinger kan en bruger med data lave et link (`?del=…`), der viser brugerens
+nummer i 15 minutter for en, der ikke er tilmeldt – kun til læsning og uden sammenligning med andre husstande.
+Meta gemmer kun nøglens SHA-256 og udløbstiden under nummeret; "Stop deling nu" sletter alle aktive links.
+
 Med adgang gælder: **alle data læses og skrives kun for brugerens valgte nummer**
 (én husstand/varmepumpe pr. nummer). Admin uden valgt nummer ser kun en besked om at vælge et nummer.
 

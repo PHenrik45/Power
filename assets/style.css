@@ -239,3 +239,10 @@ input.noegle { width: 100%; max-width: 560px; font-family: ui-monospace, monospa
 .el-forkl { margin: 4px 0 0; font-size: 12px; }
 .el-trekant { display: inline-block; width: 15px; height: 15px; vertical-align: -2px; margin-right: 5px; }
 .el-note .afv-ikon { display: inline-block; width: 13px; height: 13px; vertical-align: -2px; }
+
+/* Delingslink */
+.delt-banner { background: #fff7d6; border-color: #e0b000; color: #4a3b00; }
+.delt-banner a { margin-left: 8px; color: inherit; font-weight: 600; }
+.del-link { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.del-link input { flex: 1 1 320px; }
+@media (prefers-color-scheme: dark) { .delt-banner { background: #3a3110; color: #f3e3a0; } }
