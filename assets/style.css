@@ -264,3 +264,8 @@ input.noegle { width: 100%; max-width: 560px; font-family: ui-monospace, monospa
 form.admin-slet { display: flex; gap: 6px; align-items: center; margin: 0; }
 form.admin-slet input[type=text] { width: 4.5em; }
 form.admin-slet button.farlig { background: #d64545; border-color: #d64545; color: #fff; }
+
+/* Valg af husstand */
+.hus-valg { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 0 14px; }
+.hus-valg label { font-weight: 600; }
+.hus-valg select { font: inherit; padding: 4px 8px; }

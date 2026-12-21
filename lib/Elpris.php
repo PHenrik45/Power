@@ -759,7 +759,8 @@ function keyfig_clean(array $items, ?array $points = null): array
 
 function keyfig_selection(array $points): array
 {
-    $saved = json_decode((string)meta_get('noegletal_valg'), true);
+    $egen = Nummer::egen(); // brugerens eget valg – også når en anden husstands data vises
+    $saved = $egen === null ? null : json_decode((string)meta_get('noegletal_valg', $egen), true);
     return is_array($saved) ? keyfig_clean($saved, $points) : keyfig_default($points);
 }
 
@@ -1770,17 +1771,7 @@ function history_compare(array $days, string $dato, int $antal = 10): array
     return ['tol' => $tol, 'dage' => $valgt];
 }
 
-/**
- * Husstande (numre) med aktuelle data i projektet. Bevidst ufiltreret: ejeren har besluttet, at alle
- * husstande kan vælges til sammenligning på Energilog, og at alle indgår i gennemsnittet.
- */
-function husstande(): array
-{
-    // Kun rigtige numre (> 0) med data fra den seneste uge – ikke gamle rækker eller afmeldte husstande
-    $st = db()->prepare('SELECT nummer FROM ' . t('Points') . ' WHERE nummer > 0 GROUP BY nummer HAVING MAX(updated) > ? ORDER BY nummer');
-    $st->execute([time() - 7 * 86400]);
-    return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
-}
+// husstande() ligger i bootstrap.php (bruges også til valg af husstand).
 
 /** energilog() for et andet nummer; det aktive nummer gendannes bagefter. */
 function energilog_for(int $nr): array
