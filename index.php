@@ -259,9 +259,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     <a href="?side=temperaturer" class="<?= $side === 'temperaturer' ? 'on' : '' ?>">Temperaturer</a>
     <a href="?side=ventilation" class="<?= $side === 'ventilation' ? 'on' : '' ?>">Ventilation</a>
     <a href="?side=varmekreds" class="<?= $side === 'varmekreds' ? 'on' : '' ?>">Varmekreds</a>
-    <?php if (!delt()): ?>
     <a href="?side=gulvvarme" class="<?= $side === 'gulvvarme' ? 'on' : '' ?>">Gulvvarme</a>
-    <?php endif; ?>
     <a href="?side=alle" class="<?= $side === 'alle' ? 'on' : '' ?>">Alle parametre</a>
     <?php if (!offentlig()): ?>
     <a href="?side=indstillinger" class="<?= $side === 'indstillinger' ? 'on' : '' ?>">Indstillinger</a>
