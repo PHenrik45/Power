@@ -49,8 +49,13 @@ if (($_GET['mode'] ?? '') === 'settings') {
             echo json_encode(['error' => 'Ugyldige data']);
             exit;
         }
+        if (Nummer::egen() === null) {
+            http_response_code(400);
+            echo json_encode(['error' => 'Vælg et nummer først']);
+            exit;
+        }
         $sel = keyfig_clean($in['noegletal'], load_points());
-        meta_set('noegletal_valg', json_encode($sel));
+        meta_set('noegletal_valg', json_encode($sel), Nummer::egen()); // kun brugerens eget nummer
         echo json_encode(['ok' => true, 'noegletal' => $sel]);
     } catch (Throwable $e) {
         http_response_code(500);

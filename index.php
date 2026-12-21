@@ -178,7 +178,9 @@ if ($side === 'administration') {
         $lastCollect = meta_get('last_collect');
         $lastRun     = json_decode((string)meta_get('last_run'), true) ?: null;
         $deviceName  = meta_get('device_name') ?: $deviceName;
-        $forbundet   = MyUplink::isConnected() || nummer() === ejer_nummer();
+        // eget nummers forbindelse (en anden husstands data kan vises, men det er ens egen pumpe, der skal forbindes)
+        $egenNr      = Nummer::egen();
+        $forbundet   = $egenNr === null || $egenNr === ejer_nummer() || (string)meta_get('mu_auth', $egenNr) !== '';
     } catch (Throwable $e) {
         error_log('index.php: ' . $e->getMessage());
         $error = str_starts_with($e->getMessage(), 'Tabel findes ikke')
@@ -269,6 +271,34 @@ if (del_noegle() !== null) { ob_start('del_links'); }
 </header>
 
 <main>
+<?php
+// Valg af husstand øverst (ikke i delt visning, på Indstillinger eller Administration)
+$husMul = husstand_valg_her() ? husstand_muligheder() : [];
+if (count($husMul) > 1 || ($husMul && Nummer::egen() === null)):
+    $hb = husstand_beskrivelser();
+    foreach (($GLOBALS['vp_bruger']['numre'] ?? []) as $bn) {
+        if (!isset($hb[(int)$bn['nummer']]) && trim((string)$bn['beskrivelse']) !== '') {
+            $hb[(int)$bn['nummer']] = trim((string)$bn['beskrivelse']);
+        }
+    }
+    $hNavn = fn(int $n) => $hb[$n] ?? 'Husstand nr. ' . $n;
+?>
+  <form method="get" class="hus-valg">
+    <input type="hidden" name="side" value="<?= h($side) ?>">
+    <label for="hus">Vis data fra</label>
+    <select id="hus" name="hus" onchange="this.form.submit()">
+      <?php if (Nummer::egen() === null): ?><option value=""<?= Nummer::get() === null ? ' selected' : '' ?>>Vælg husstand</option><?php endif; ?>
+      <?php foreach ($husMul as $hn): ?>
+        <option value="<?= (int)$hn ?>"<?= $hn === Nummer::get() ? ' selected' : '' ?>><?= h($hNavn($hn)) ?><?= $hn === Nummer::egen() ? ' (min husstand)' : '' ?></option>
+      <?php endforeach; ?>
+    </select>
+    <noscript><button type="submit">Vis</button></noscript>
+    <?php if (viser_anden() && Nummer::egen() !== null): ?>
+      <span class="hint">Du ser data fra <?= h($hNavn((int)Nummer::get())) ?> med dine egne indstillinger og parametervalg.
+        <a href="?side=<?= h($side) ?>&amp;hus=<?= (int)Nummer::egen() ?>">Tilbage til min husstand</a></span>
+    <?php endif; ?>
+  </form>
+<?php endif; ?>
 <?php if ($dl = delt()): ?>
   <div class="card delt-banner">Delt visning – kun til læsning. Linket udløber kl. <?= h(date('H:i', $dl['udloeb'])) ?>.
     <a href="?del=slut">Afslut</a></div>
@@ -666,7 +696,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     <?php endif; ?>
     <?php if ($sValg !== ''): ?>
     <p class="hint el-forkl">Procent i parentes: dit tal i forhold til <?= h($samNavn) ?> (grøn = lavere end dem, rød = højere).</p>
-    <div class="el-head"><span></span><span>Dig</span><span><?= h(ucfirst($samNavn)) ?></span></div>
+    <div class="el-head"><span></span><span><?= viser_anden() ? h($husNavn(nummer())) : 'Dig' ?></span><span><?= h(ucfirst($samNavn)) ?></span></div>
     <?php endif; ?>
     <div class="el-box<?= $sValg !== '' ? ' sam' : '' ?>">
       <div class="el-row">

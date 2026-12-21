@@ -18,7 +18,10 @@ function is_cli(): bool
 final class Nummer
 {
     private static ?int $n = null;
+    private static ?int $egen = null;
+    private static bool $harEgen = false;
 
+    /** Nummeret, hvis data vises og hentes. */
     public static function set(?int $n): void
     {
         self::$n = $n;
@@ -28,6 +31,25 @@ final class Nummer
     {
         return self::$n;
     }
+
+    /** Brugerens eget nummer: dets indstillinger og valg bruges, også når en anden husstands data vises. */
+    public static function setEgen(?int $n): void
+    {
+        self::$egen = $n;
+        self::$harEgen = true;
+    }
+
+    /** Eget nummer – uden for webben (cron) det samme som det aktive nummer. */
+    public static function egen(): ?int
+    {
+        return self::$harEgen ? self::$egen : self::$n;
+    }
+}
+
+/** Ser brugeren en anden husstands data end sin egen? */
+function viser_anden(): bool
+{
+    return Nummer::get() !== null && Nummer::get() !== Nummer::egen();
 }
 
 /** Det aktive nummer til databasekald. Kaster en fejl, hvis intet nummer er valgt. */
@@ -91,10 +113,87 @@ if (!is_cli() && empty($GLOBALS['vp_maskine'])) {
         $b = adgang_kraev(); // ukendt enhed → tilmelding, ingen adgang → 403 (begge stopper her)
         $GLOBALS['vp_tilmeldt'] = $b;
         $GLOBALS['vp_bruger'] = $b;
-        Nummer::set($b['nummer'] === null ? null : (int)$b['nummer']);
-        unset($b);
+        $egen = $b['nummer'] === null ? null : (int)$b['nummer'];
+        Nummer::set($egen);
+        Nummer::setEgen($egen);
+        Nummer::set(husstand_valg() ?? $egen); // valgt husstand at se data fra (kun på datasider)
+        unset($b, $egen);
     }
     unset($delt);
+}
+
+// --- Valg af husstand ---
+// En bruger kan se en anden aktiv husstands data. Brugerens egne indstillinger og parametervalg
+// bruges stadig (Nummer::egen()), og de kan kun ændres for brugerens eget nummer.
+
+/** Aktive husstande: numre > 0 med data fra den seneste uge. */
+function husstande(): array
+{
+    static $cache = null;
+    if ($cache === null) {
+        $st = db()->prepare('SELECT nummer FROM ' . t('Points') . ' WHERE nummer > 0 GROUP BY nummer HAVING MAX(updated) > ? ORDER BY nummer');
+        $st->execute([time() - 7 * 86400]);
+        $cache = array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+    }
+    return $cache;
+}
+
+/** Sider, hvor valget gælder: datasider i index.php og datakald i api.php – ikke indstillinger og administration. */
+function husstand_valg_her(): bool
+{
+    $script = basename((string)($_SERVER['SCRIPT_NAME'] ?? ''));
+    if ($script === 'index.php') {
+        return !in_array($_GET['side'] ?? '', ['indstillinger', 'administration'], true);
+    }
+    return $script === 'api.php' && ($_GET['mode'] ?? '') !== 'settings';
+}
+
+/** Husstande brugeren må vælge mellem (tom liste = intet valg). */
+function husstand_muligheder(): array
+{
+    $b = $GLOBALS['vp_tilmeldt'] ?? null;
+    if ($b === null || delt() !== null) {
+        return [];
+    }
+    try {
+        if (data_spaerret() !== null) {
+            return []; // ikke forbundet: ingen data, heller ikke andres
+        }
+        $mul = husstande();
+    } catch (Throwable $e) {
+        error_log('husstand_muligheder: ' . $e->getMessage());
+        return [];
+    }
+    $egen = Nummer::egen();
+    if ($egen !== null && !in_array($egen, $mul, true)) {
+        array_unshift($mul, $egen);
+    }
+    return $mul;
+}
+
+/**
+ * Det valgte nummer at vise data fra (?hus=N gemmes i sessionen), eller null = eget nummer.
+ * Valget kontrolleres mod listen over aktive husstande hver gang.
+ */
+function husstand_valg(): ?int
+{
+    if (isset($_GET['hus'])) {
+        $v = filter_var($_GET['hus'], FILTER_VALIDATE_INT);
+        if ($v === false || $v === Nummer::egen()) {
+            unset($_SESSION['vp_hus']);
+        } else {
+            $_SESSION['vp_hus'] = $v;
+        }
+    }
+    $v = $_SESSION['vp_hus'] ?? null;
+    if (!is_int($v) || !husstand_valg_her()) {
+        return null;
+    }
+    if (!in_array($v, husstand_muligheder(), true)) {
+        unset($_SESSION['vp_hus']);
+        return null;
+    }
+    return $v;
 }
 
 // --- Delingslink ---
@@ -321,11 +420,12 @@ function data_spaerret(): ?string
     if (empty($b['har_adgang'])) {
         return 'Din bruger har endnu ikke adgang til et nummer i Power. Kontakt administratoren.';
     }
-    if (Nummer::get() === null || nummer() === ejer_nummer()) {
+    $egen = Nummer::egen(); // brugerens eget nummer skal være forbundet – også for at se andres data
+    if ($egen === null || $egen === ejer_nummer()) {
         return null; // ejerens nummer hentes med sidens egen myUplink-nøgle
     }
     try {
-        $forbundet = (string)meta_get('mu_auth') !== '';
+        $forbundet = (string)meta_get('mu_auth', $egen) !== '';
     } catch (Throwable $e) {
         return null; // databasefejl vises andetsteds
     }
@@ -360,12 +460,18 @@ function cfg_any(string $name, ?array $arr = null)
 function indstillinger(?array $set = null): array
 {
     static $cache = [];
-    $n = nummer();
+    $n = Nummer::egen(); // altid brugerens egne indstillinger – også når en anden husstands data vises
+    if ($n === null) {
+        if ($set !== null) {
+            throw new LogicException('Intet eget nummer');
+        }
+        return [];
+    }
     if ($set !== null) {
-        meta_set('indstillinger', json_encode($set, JSON_UNESCAPED_UNICODE));
+        meta_set('indstillinger', json_encode($set, JSON_UNESCAPED_UNICODE), $n);
         $cache[$n] = $set;
     }
-    return $cache[$n] ??= (json_decode((string)meta_get('indstillinger'), true) ?: []);
+    return $cache[$n] ??= (json_decode((string)meta_get('indstillinger', $n), true) ?: []);
 }
 
 /** Indstilling: personlig værdi, ellers fra config.php (fælles standard, fx prisområde). */
@@ -385,7 +491,7 @@ function opt_id(string $key): string
     if ($v !== null && $v !== '') {
         return trim((string)$v);
     }
-    if (nummer() !== ejer_nummer()) {
+    if (Nummer::egen() !== ejer_nummer()) { // config.php er ejerens egne valg
         return '';
     }
     $c = cfg_any($key);
@@ -490,7 +596,7 @@ function sections(): array
 /** Returnerer ['temperaturer' => [parameter_id, ...], ...] */
 function section_members(array $points): array
 {
-    $override = nummer() === ejer_nummer() ? (cfg('visning') ?? []) : [];
+    $override = Nummer::egen() === ejer_nummer() ? (cfg('visning') ?? []) : []; // ejerens egne valg i config.php
     $out = [];
     foreach (sections() as $key => $s) {
         if (!empty($override[$key])) {

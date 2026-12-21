@@ -39,8 +39,14 @@ offentlig visning. En tilmeldt bruger (ikke admin) ser kun data, når brugerens 
 nummer i 15 minutter for en, der ikke er tilmeldt – kun til læsning og uden sammenligning med andre husstande.
 Meta gemmer kun nøglens SHA-256 og udløbstiden under nummeret; "Stop deling nu" sletter alle aktive links.
 
-Med adgang gælder: **alle data læses og skrives kun for brugerens valgte nummer**
-(én husstand/varmepumpe pr. nummer). Admin uden valgt nummer ser kun en besked om at vælge et nummer.
+Med adgang gælder: **alt skrives kun for brugerens eget nummer** (én husstand/varmepumpe pr. nummer).
+
+**Vis data fra en anden husstand:** Øverst på datasiderne kan man vælge en anden aktiv husstand
+(`?hus=N`, gemt i sessionen og kontrolleret mod listen over aktive husstande hver gang). Data hentes så
+fra den husstand (`Nummer::get()`), mens indstillinger, parametervalg og nøgletal altid er brugerens egne
+(`Nummer::egen()`) og kun kan ændres af husstanden selv. Indstillinger og Administration viser altid eget
+nummer. Brugere, hvis egen pumpe ikke er forbundet, ser ingen data – heller ikke andres. Admin uden eget
+nummer vælger husstanden i listen.
 
 **Menu:** Den fælles menu fra adgangssystemet (`adgang_dropdown()`) står øverst til højre på alle sider:
 hvem der er logget ind, valg af nummer, projekter, Admin og Enhed. Ukendte enheder ser ingen menu.
