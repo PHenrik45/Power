@@ -257,3 +257,10 @@ input.noegle { width: 100%; max-width: 560px; font-family: ui-monospace, monospa
 .vk-tabel { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 10px; }
 .vk-tabel th, .vk-tabel td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e6e8eb; }
 .vk-tabel tr.faa td { color: #9aa0a6; }
+
+/* Administration */
+.admin-tabel td { white-space: nowrap; }
+.admin-tabel .tal { text-align: right; }
+form.admin-slet { display: flex; gap: 6px; align-items: center; margin: 0; }
+form.admin-slet input[type=text] { width: 4.5em; }
+form.admin-slet button.farlig { background: #d64545; border-color: #d64545; color: #fff; }

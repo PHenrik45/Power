@@ -4,8 +4,10 @@ require __DIR__ . '/lib/bootstrap.php'; // adgang_bruger(): brugerens nummer, el
 require __DIR__ . '/lib/Elpris.php';
 require __DIR__ . '/lib/MyUplink.php';
 require __DIR__ . '/lib/Gulvvarme.php';
+require __DIR__ . '/lib/Admin.php';
 
-$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'oversigt', 'historik', 'varmekreds', 'gulvvarme', 'indstillinger', 'temperaturer', 'ventilation'], true) ? $_GET['side'] : 'energilog';
+$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'oversigt', 'historik', 'varmekreds', 'gulvvarme', 'indstillinger', 'temperaturer', 'ventilation'], true)
+    || ($_GET['side'] ?? '') === 'administration' && er_admin() ? $_GET['side'] : 'energilog';
 $error = null;
 $points = $members = $alarms = $history = [];
 $lastCollect = null;
@@ -52,7 +54,33 @@ const INDSTILLING_FELTER = [
     ],
 ];
 
-if (Nummer::get() === null) {
+if ($side === 'administration') {
+    // Administration: ikke bundet til et nummer – kun admin (tjekket ovenfor og her igen)
+    Admin::kraevAdmin();
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+        if (!same_origin()) {
+            http_response_code(403);
+            exit('Forkert oprindelse');
+        }
+        $nr = filter_var($_POST['nummer'] ?? null, FILTER_VALIDATE_INT);
+        $omfang = (string)($_POST['omfang'] ?? '');
+        try {
+            if ($nr === false || $nr === null || (string)($_POST['bekraeft'] ?? '') !== (string)$nr) {
+                throw new InvalidArgumentException('Skriv nummeret i feltet for at bekræfte sletningen.');
+            }
+            $slettet = Admin::slet($nr, $omfang);
+            $_SESSION['vp_besked'] = ['ok' => true, 'tekst' => ($omfang === 'alt' ? 'Alle data' : 'Historikken') . " for nummer $nr er slettet ("
+                . number_format(array_sum($slettet), 0, ',', '.') . ' rækker).'];
+        } catch (InvalidArgumentException $e) {
+            $_SESSION['vp_besked'] = ['ok' => false, 'tekst' => $e->getMessage()];
+        } catch (Throwable $e) {
+            error_log('administration: ' . $e->getMessage());
+            $_SESSION['vp_besked'] = ['ok' => false, 'tekst' => 'Sletningen mislykkedes – intet er slettet.'];
+        }
+        header('Location: ?side=administration');
+        exit;
+    }
+} elseif (Nummer::get() === null) {
     $error = 'Vælg et nummer i menuen øverst til højre for at se data.';
 } else {
     // Gem indstillinger (POST → redirect, så en genindlæsning ikke sender formularen igen)
@@ -234,6 +262,9 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     <?php if (!offentlig()): ?>
     <a href="?side=indstillinger" class="<?= $side === 'indstillinger' ? 'on' : '' ?>">Indstillinger</a>
     <?php endif; ?>
+    <?php if (er_admin()): ?>
+    <a href="?side=administration" class="<?= $side === 'administration' ? 'on' : '' ?>">Administration</a>
+    <?php endif; ?>
   </nav>
 </header>
 
@@ -245,10 +276,55 @@ if (del_noegle() !== null) { ob_start('del_links'); }
 <?php if ($besked): ?>
   <div class="card <?= $besked['ok'] ? 'ok' : 'alarm' ?>"><?= h($besked['tekst']) ?></div>
 <?php endif; ?>
-<?php if (!$error && !$spaerret && !$forbundet && $side !== 'indstillinger' && !offentlig()): ?>
+<?php if (!$error && !$spaerret && !$forbundet && !in_array($side, ['indstillinger', 'administration'], true) && !offentlig()): ?>
   <div class="card alarm">Din varmepumpe er ikke forbundet endnu. <a href="?side=indstillinger">Forbind den med myUplink under Indstillinger</a>.</div>
 <?php endif; ?>
-<?php if ($error): ?>
+<?php if ($side === 'administration'):
+    $oversigt = Admin::oversigt();
+    $navne = husstand_beskrivelser();
+    $tNavne = Admin::tabelNavne();
+?>
+  <section class="card admin">
+    <h2>Administration</h2>
+    <p class="hint">Data pr. nummer i projektets tabeller. Slet historikken for en husstand eller testbruger, der ikke længere skal vises.
+      Brugere og adgang styres fortsat i adgangssystemet – her slettes kun varmepumpedata.</p>
+    <ul class="hint">
+      <li><strong>Slet historik:</strong> rå målinger, timegennemsnit, alarmer og gulvvarme. Forbindelse og indstillinger bevares, så opsamlingen fortsætter og ny historik opbygges.</li>
+      <li><strong>Slet alt:</strong> også parametre, elpris-cache, indstillinger og myUplink-forbindelsen. Opsamlingen stopper, og husstanden forsvinder fra sammenligningen.<?= ' Nummer ' . ejer_nummer() . ' (ejeren) opsamles dog altid via sidens egen nøgle.' ?></li>
+    </ul>
+    <?php if (!$oversigt): ?>
+      <p>Ingen data.</p>
+    <?php else: ?>
+    <div class="table-wrap"><table class="vk-tabel admin-tabel">
+      <thead><tr><th>Nummer</th><th>Beskrivelse</th><th>Seneste data</th><th>myUplink</th><th>Slet</th>
+        <?php foreach ($tNavne as $tn): ?><th class="tal"><?= h($tn) ?></th><?php endforeach; ?></tr></thead>
+      <tbody>
+      <?php foreach ($oversigt as $nr => $o): ?>
+        <tr>
+          <td><strong><?= (int)$nr ?></strong></td>
+          <td><?= $nr === 0 ? '<em>fælles cache</em>' : h($navne[$nr] ?? '–') ?><?= $nr === ejer_nummer() ? ' <span class="hint">(ejer)</span>' : '' ?></td>
+          <td><?= $o['opdateret'] ? h(date('d-m-Y H:i', $o['opdateret'])) : '–' ?></td>
+          <td><?= $o['forbundet'] ? 'forbundet' : '–' ?></td>
+          <td>
+            <?php if ($nr > 0): ?>
+            <form method="post" action="?side=administration" class="admin-slet"
+              onsubmit="var o=this.omfang.value;return confirm((o==='alt'?'Slet ALLE data':'Slet historikken')+' for nummer <?= (int)$nr ?>? Det kan ikke fortrydes.')">
+              <input type="hidden" name="nummer" value="<?= (int)$nr ?>">
+              <select name="omfang"><option value="historik">Slet historik</option><option value="alt">Slet alt</option></select>
+              <input type="text" name="bekraeft" inputmode="numeric" size="4" placeholder="<?= (int)$nr ?>" aria-label="Skriv nummeret for at bekræfte" required>
+              <button type="submit" class="farlig">Slet</button>
+            </form>
+            <?php endif; ?>
+          </td>
+          <?php foreach ($tNavne as $syn => $tn): ?><td class="tal"><?= number_format($o['raekker'][$syn] ?? 0, 0, ',', '.') ?></td><?php endforeach; ?>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table></div>
+    <p class="hint">Antal rækker pr. tabel. Skriv nummeret i feltet ved siden af Slet-knappen for at bekræfte.</p>
+    <?php endif; ?>
+  </section>
+<?php elseif ($error): ?>
   <div class="card alarm"><?= h($error) ?></div>
 <?php elseif ($spaerretSide): ?>
   <div class="card">
@@ -1064,7 +1140,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
 <?php endif; ?>
 </main>
 
-<?php if (!$error && !$spaerretSide && !in_array($side, ['alle', 'indstillinger'], true)): ?>
+<?php if (!$error && !$spaerretSide && !in_array($side, ['alle', 'indstillinger', 'administration'], true)): ?>
 <script src="assets/vendor/chart.umd.min.js"></script>
 <script src="assets/vendor/chartjs-adapter-date-fns.bundle.min.js"></script>
 <?php endif; ?>
