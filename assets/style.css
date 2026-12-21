@@ -246,3 +246,14 @@ input.noegle { width: 100%; max-width: 560px; font-family: ui-monospace, monospa
 .del-link { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .del-link input { flex: 1 1 320px; }
 @media (prefers-color-scheme: dark) { .delt-banner { background: #3a3110; color: #f3e3a0; } }
+
+/* Varmekreds */
+.vk-status { display: flex; gap: 12px; align-items: flex-start; padding: 10px 14px; border-radius: 8px; margin: 10px 0; background: #f3f5f8; }
+.vk-status .vk-ikon { flex: none; width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 14px; color: #fff; background: #7a7f87; }
+.vk-ok { background: #eaf7f1; } .vk-ok .vk-ikon { background: #1ea672; }
+.vk-gul { background: #fff7e0; } .vk-gul .vk-ikon { background: #e0a800; }
+.vk-roed { background: #fdecec; } .vk-roed .vk-ikon { background: #d64545; }
+.vk-tabel { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 10px; }
+.vk-tabel th, .vk-tabel td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e6e8eb; }
+.vk-tabel tr.faa td { color: #9aa0a6; }
