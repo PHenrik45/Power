@@ -56,6 +56,12 @@ function offentlig(): bool
     return !empty($GLOBALS['vp_offentlig']);
 }
 
+/** Er den indloggede bruger administrator (ikke i en delt visning)? */
+function er_admin(): bool
+{
+    return !offentlig() && !empty($GLOBALS['vp_tilmeldt']['admin']);
+}
+
 /** Afviser skrivende handlinger i den offentlige visning. */
 function kraev_skriveadgang(): void
 {
