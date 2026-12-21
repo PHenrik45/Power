@@ -187,6 +187,7 @@ if ($spaerret !== null) {
     $alarms = $history = [];
 }
 $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
+if (del_noegle() !== null) { ob_start('del_links'); }
 ?>
 <!DOCTYPE html>
 <html lang="da">
@@ -196,7 +197,7 @@ $stale = $lastCollect && (time() - (int)$lastCollect) > 1800;
 <title><?= h($deviceName) ?> – varmepumpe</title>
 <link rel="stylesheet" href="<?= asset('assets/style.css') ?>">
 </head>
-<body>
+<body<?= del_noegle() !== null ? ' data-del="' . h(del_noegle()) . '"' : '' ?>>
 <header class="top">
   <div>
     <h1><?= h($deviceName) ?></h1>

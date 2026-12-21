@@ -3,8 +3,14 @@
 
   // Alle kald til api.php: er enheden ikke tilmeldt, svarer adgangssystemet med en redirect
   // eller en HTML-side i stedet for JSON – så sendes brugeren til tilmeldingen.
+  // Delt visning: delingsnøglen sendes med på alle kald, så det virker uden cookies.
+  var delNoegle = document.body.getAttribute('data-del');
+  function medDel(url) {
+    return delNoegle ? url + (url.indexOf('?') === -1 ? '?' : '&') + 'del=' + encodeURIComponent(delNoegle) : url;
+  }
   var nativeFetch = window.fetch.bind(window);
   function fetch(url, opts) {
+    url = medDel(url);
     opts = opts || {};
     opts.credentials = 'same-origin';
     return nativeFetch(url, opts).then(function (r) {
@@ -807,7 +813,7 @@
           onClick: function (e, els) {
             if (!els.length) return;
             var r = j.dage[els[0].index];
-            if (!r.valgt) location.href = '?side=historik&dato=' + r.dato;
+            if (!r.valgt) location.href = medDel('?side=historik&dato=' + r.dato);
           },
           scales: {
             x: { grid: { display: false } },

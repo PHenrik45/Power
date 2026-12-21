@@ -194,6 +194,32 @@ function delt(): ?array
     return $GLOBALS['vp_delt'] ?? null;
 }
 
+/** Delingsnøglen i en delt visning (null ellers). */
+function del_noegle(): ?string
+{
+    return delt() !== null && is_string($_SESSION['vp_del'] ?? null) ? $_SESSION['vp_del'] : null;
+}
+
+/**
+ * I en delt visning sættes ?del=<nøgle> på alle interne links, så linket også virker
+ * for browsere og værktøjer uden cookies (fx en AI, der henter siderne én for én).
+ */
+function del_links(string $html): string
+{
+    $n = del_noegle();
+    if ($n === null) {
+        return $html;
+    }
+    return preg_replace_callback('/\b(href|action)="(\?[^"#]*|\.\/)(#[^"]*)?"/', function ($m) use ($n) {
+        $q = $m[2] === './' ? '?' : $m[2];
+        if (preg_match('/(^|[?&;])del=/', $q)) {
+            return $m[0];
+        }
+        $q .= ($q === '?' ? '' : '&amp;') . 'del=' . rawurlencode($n);
+        return $m[1] . '="' . $q . ($m[3] ?? '') . '"';
+    }, $html);
+}
+
 function cfg(?string $key = null)
 {
     static $cfg = null;
