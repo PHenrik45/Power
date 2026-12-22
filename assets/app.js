@@ -5,8 +5,11 @@
   // eller en HTML-side i stedet for JSON – så sendes brugeren til tilmeldingen.
   // Delt visning: delingsnøglen sendes med på alle kald, så det virker uden cookies.
   var delNoegle = document.body.getAttribute('data-del');
+  var delHus = document.body.getAttribute('data-hus'); // valgt anden husstand i delt visning
   function medDel(url) {
-    return delNoegle ? url + (url.indexOf('?') === -1 ? '?' : '&') + 'del=' + encodeURIComponent(delNoegle) : url;
+    if (!delNoegle) return url;
+    if (delHus && !/[?&]hus=/.test(url)) url += (url.indexOf('?') === -1 ? '?' : '&') + 'hus=' + encodeURIComponent(delHus);
+    return url + (url.indexOf('?') === -1 ? '?' : '&') + 'del=' + encodeURIComponent(delNoegle);
   }
   var nativeFetch = window.fetch.bind(window);
   function fetch(url, opts) {
