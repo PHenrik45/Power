@@ -5,6 +5,7 @@ require __DIR__ . '/lib/Elpris.php';
 require __DIR__ . '/lib/MyUplink.php';
 require __DIR__ . '/lib/Gulvvarme.php';
 require __DIR__ . '/lib/Admin.php';
+require __DIR__ . '/lib/Eksport.php';
 
 $side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'oversigt', 'historik', 'varmekreds', 'gulvvarme', 'indstillinger', 'temperaturer', 'ventilation'], true)
     || ($_GET['side'] ?? '') === 'administration' && er_admin() ? $_GET['side'] : 'energilog';
@@ -407,17 +408,35 @@ if (count($husMul) > 1 || ($husMul && Nummer::egen() === null)):
     <p><button type="submit">Gem</button></p>
   </form>
 
+  <section class="card" id="udtraek">
+    <h2>Dataudtræk (CSV)</h2>
+    <p class="hint">Time for time for alle husstande, du kan se – til fx Excel eller en AI. Gulvvarme er ikke med.</p>
+    <p><?php foreach ([7, 30, 90] as $ud): ?><a class="valg" href="api.php?mode=csv&amp;dage=<?= $ud ?>" download>Hent <?= $ud ?> dage</a> <?php endforeach; ?></p>
+    <details><summary class="hint">Kolonner</summary>
+      <table class="vk-tabel"><tbody>
+      <?php foreach (Eksport::KOLONNER as $k => $b): ?><tr><td><code><?= h($k) ?></code></td><td><?= h($b) ?></td></tr><?php endforeach; ?>
+      </tbody></table>
+    </details>
+  </section>
+
   <?php $delLink = $_SESSION['vp_del_link'] ?? null; unset($_SESSION['vp_del_link']);
         $delUrl = $delLink ? 'https://' . ($_SERVER['HTTP_HOST'] ?? '') . rtrim(dirname($_SERVER['SCRIPT_NAME'] ?? '/'), '/') . '/?del=' . $delLink[0] : null;
         $delAktiv = del_aktiv(); ?>
   <section class="card" id="deling">
     <h2>Del dine data</h2>
-    <p class="hint">Lav et link, som andre kan åbne uden at være tilmeldt. Det viser kun dine data (dette nummer), kun til læsning,
+    <p class="hint">Lav et link, som andre kan åbne uden at være tilmeldt. Det viser dine data og – ligesom for dig – de andre husstandes data (gulvvarme kun din egen), kun til læsning,
       og virker i <?= DEL_MINUTTER ?> minutter. Alle med linket kan se data, så længe det virker.</p>
     <?php if ($delUrl): ?>
       <p><strong>Dit delingslink</strong> – virker til kl. <?= h(date('H:i', (int)$delLink[1])) ?>:</p>
       <p class="del-link"><input type="text" readonly value="<?= h($delUrl) ?>" class="noegle" id="del-url" onclick="this.select()">
         <button type="button" onclick="var i=document.getElementById('del-url');i.select();(navigator.clipboard?navigator.clipboard.writeText(i.value):Promise.reject()).then(function(){this.textContent='Kopieret';}.bind(this),function(){document.execCommand('copy');})">Kopiér</button></p>
+      <p><strong>Data til AI (CSV)</strong> – time for time for alle husstande de seneste 30 dage. Giv adressen til fx ChatGPT,
+        så kan den selv hente tallene, mens linket virker:</p>
+      <?php $csvUrl = 'https://' . ($_SERVER['HTTP_HOST'] ?? '') . rtrim(dirname($_SERVER['SCRIPT_NAME'] ?? '/'), '/') . '/api.php?mode=csv&dage=30&del=' . $delLink[0]; ?>
+      <p class="del-link"><input type="text" readonly value="<?= h($csvUrl) ?>" class="noegle" id="del-csv" onclick="this.select()">
+        <button type="button" onclick="var i=document.getElementById('del-csv');i.select();(navigator.clipboard?navigator.clipboard.writeText(i.value):Promise.reject()).then(function(){this.textContent='Kopieret';}.bind(this),function(){document.execCommand('copy');})">Kopiér</button></p>
+      <p class="hint">Fx: “Hent CSV-filen på denne adresse og sammenlign COP, elforbrug, varmeproduktion og kompressorens drift for de to husstande over samme tidsrum: …”.
+        Antal dage kan ændres i adressen (<code>dage=</code> 1–90).</p>
     <?php elseif ($delAktiv): ?>
       <p>Der er et aktivt delingslink, som virker til kl. <?= h(date('H:i', $delAktiv)) ?>.</p>
     <?php endif; ?>

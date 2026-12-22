@@ -3,6 +3,7 @@
  * JSON til graferne.
  *   api.php?ids=40004,40008&range=24h      (range: 24h, 7d, 30d, 1y)
  *   api.php?ids=...&range=30d&mode=daily   (døgnforbrug for tællere, fx kWh)
+ *   api.php?mode=csv&dage=30               (CSV time for time for alle husstande, se lib/Eksport.php)
  */
 declare(strict_types=1);
 require __DIR__ . '/lib/bootstrap.php'; // adgang_bruger(): brugerens nummer, ellers offentlig visning
@@ -61,6 +62,32 @@ if (($_GET['mode'] ?? '') === 'settings') {
         http_response_code(500);
         error_log('api.php settings: ' . $e->getMessage());
         echo json_encode(['error' => 'Databasefejl']);
+    }
+    exit;
+}
+
+// CSV time for time for alle husstande man kan se: api.php?mode=csv&dage=30 (virker også med &del=…)
+if (($_GET['mode'] ?? '') === 'csv') {
+    require __DIR__ . '/lib/Elpris.php';
+    require __DIR__ . '/lib/Eksport.php';
+    $dage = max(1, min(90, (int)($_GET['dage'] ?? 30)));
+    try {
+        $numre = husstand_muligheder() ?: [nummer()];
+        usort($numre, fn($a, $b) => [(int)($a !== nummer()), $a] <=> [(int)($b !== nummer()), $b]); // den viste først
+        $navne = husstand_beskrivelser();
+        $husstande = [];
+        foreach ($numre as $n) {
+            $husstande[$n] = $navne[$n] ?? 'Husstand nr. ' . $n;
+        }
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: inline; filename="varmepumper-' . $dage . 'dage.csv"');
+        header('X-Robots-Tag: noindex');
+        Eksport::skriv($husstande, $dage);
+    } catch (Throwable $e) {
+        http_response_code(500);
+        header('Content-Type: text/plain; charset=utf-8');
+        error_log('api.php csv: ' . $e->getMessage());
+        echo 'Databasefejl';
     }
     exit;
 }
