@@ -283,21 +283,15 @@ if (count($husMul) > 1 || ($husMul && Nummer::egen() === null)):
     }
     $hNavn = fn(int $n) => $hb[$n] ?? 'Husstand nr. ' . $n;
 ?>
-  <form method="get" class="hus-valg">
-    <input type="hidden" name="side" value="<?= h($side) ?>">
-    <label for="hus">Vis data fra</label>
-    <select id="hus" name="hus" onchange="this.form.submit()">
-      <?php if (Nummer::egen() === null): ?><option value=""<?= Nummer::get() === null ? ' selected' : '' ?>>Vælg husstand</option><?php endif; ?>
-      <?php foreach ($husMul as $hn): ?>
-        <option value="<?= (int)$hn ?>"<?= $hn === Nummer::get() ? ' selected' : '' ?>><?= h($hNavn($hn)) ?><?= $hn === Nummer::egen() ? (delt() ? ' (har delt linket)' : ' (min husstand)') : '' ?></option>
-      <?php endforeach; ?>
-    </select>
-    <noscript><button type="submit">Vis</button></noscript>
+  <nav class="hus-valg" aria-label="Vis data fra">
+    <strong>Vis data fra</strong>
+    <?php foreach ($husMul as $hn): ?>
+      <a class="valg<?= $hn === Nummer::get() ? ' on' : '' ?>" href="?side=<?= h($side) ?>&amp;hus=<?= (int)$hn ?>"<?= $hn === Nummer::get() ? ' aria-current="true"' : '' ?>><?= h($hNavn($hn)) ?><?= $hn === Nummer::egen() ? (delt() ? ' (har delt linket)' : ' (min husstand)') : '' ?></a>
+    <?php endforeach; ?>
     <?php if (viser_anden() && Nummer::egen() !== null): ?>
-      <span class="hint">Du ser data fra <?= h($hNavn((int)Nummer::get())) ?> med <?= delt() ? 'indstillingerne fra ' . h($hNavn((int)Nummer::egen())) : 'dine egne indstillinger og parametervalg' ?>.
-        <a href="?side=<?= h($side) ?>&amp;hus=<?= (int)Nummer::egen() ?>">Tilbage til <?= delt() ? h($hNavn((int)Nummer::egen())) : 'min husstand' ?></a></span>
+      <span class="hint">Du ser data fra <?= h($hNavn((int)Nummer::get())) ?> med <?= delt() ? 'indstillingerne fra ' . h($hNavn((int)Nummer::egen())) : 'dine egne indstillinger og parametervalg' ?>.</span>
     <?php endif; ?>
-  </form>
+  </nav>
 <?php endif; ?>
 <?php if ($dl = delt()): ?>
   <div class="card delt-banner">Delt visning – kun til læsning. Linket udløber kl. <?= h(date('H:i', $dl['udloeb'])) ?>.
@@ -686,23 +680,16 @@ if (count($husMul) > 1 || ($husMul && Nummer::egen() === null)):
     <h2>Energilog</h2>
     <p class="hint">Hvor meget strøm varmepumpen har brugt, og hvor meget varme den har produceret – samme tal som energiloggen i appen.</p>
     <?php if ($andre): ?>
-    <form method="get" class="sammen-valg">
-      <input type="hidden" name="side" value="energilog">
-      <label>Sammenlign med
-        <select name="sammen" onchange="this.form.submit()">
-          <option value="">Ingen</option>
-          <option value="gns"<?= $sValg === 'gns' ? ' selected' : '' ?>>Gennemsnit af alle andre husstande (<?= count($andre) ?>)</option>
-          <?php foreach ($andre as $an): ?>
-            <option value="<?= (int)$an ?>"<?= $sValg === (string)$an ? ' selected' : '' ?>><?= h($husNavn($an)) ?></option>
-          <?php endforeach; ?>
-        </select>
-      </label>
-      <noscript><button type="submit">Vis</button></noscript>
-    </form>
+    <nav class="sammen-valg" aria-label="Sammenlign med">
+      <strong>Sammenlign med</strong>
+      <?php foreach (['' => 'Ingen', 'gns' => 'Gennemsnit af alle andre husstande (' . count($andre) . ')'] + array_combine(array_map('strval', $andre), array_map($husNavn, $andre)) as $sv => $sn): ?>
+        <a class="valg<?= $sValg === (string)$sv ? ' on' : '' ?>" href="?side=energilog<?= $sv !== '' ? '&amp;sammen=' . h((string)$sv) : '' ?>"<?= $sValg === (string)$sv ? ' aria-current="true"' : '' ?>><?= h($sn) ?></a>
+      <?php endforeach; ?>
+    </nav>
     <?php endif; ?>
     <?php if ($sValg !== ''): ?>
     <p class="hint el-forkl">Procent i parentes: dit tal i forhold til <?= h($samNavn) ?> (grøn = lavere end dem, rød = højere).</p>
-    <div class="el-head"><span></span><span><?= viser_anden() ? h($husNavn(nummer())) : 'Dig' ?></span><span><?= h(ucfirst($samNavn)) ?></span></div>
+    <div class="el-head"><span></span><span><?= viser_anden() || delt() ? h($husNavn(nummer())) : 'Dig' ?></span><span><?= h(ucfirst($samNavn)) ?></span></div>
     <?php endif; ?>
     <div class="el-box<?= $sValg !== '' ? ' sam' : '' ?>">
       <div class="el-row">
