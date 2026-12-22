@@ -108,6 +108,8 @@ if (!is_cli() && empty($GLOBALS['vp_maskine'])) {
         $GLOBALS['vp_bruger'] = null;
         $GLOBALS['vp_offentlig'] = true; // skrivebeskyttet: kraev_skriveadgang() afviser alt
         Nummer::set($delt['nummer']);
+        Nummer::setEgen($delt['nummer']); // den delende husstands indstillinger og valg
+        Nummer::set(husstand_valg() ?? $delt['nummer']); // modtageren kan også se de andre husstande
         header('Referrer-Policy: no-referrer');
     } else {
         $b = adgang_kraev(); // ukendt enhed → tilmelding, ingen adgang → 403 (begge stopper her)
@@ -188,11 +190,12 @@ function husstand_valg_her(): bool
 function husstand_muligheder(): array
 {
     $b = $GLOBALS['vp_tilmeldt'] ?? null;
-    if ($b === null || delt() !== null) {
+    if ($b === null && delt() === null) {
         return [];
     }
     try {
-        if (data_spaerret() !== null) {
+        // delingslink: samme husstande som den delende bruger selv kan vælge
+        if (delt() === null && data_spaerret() !== null) {
             return []; // ikke forbundet: ingen data, heller ikke andres
         }
         $mul = husstande();
@@ -213,20 +216,21 @@ function husstand_muligheder(): array
  */
 function husstand_valg(): ?int
 {
+    $k = delt() !== null ? 'vp_del_hus' : 'vp_hus'; // delt visning husker sit eget valg
     if (isset($_GET['hus'])) {
         $v = filter_var($_GET['hus'], FILTER_VALIDATE_INT);
         if ($v === false || $v === Nummer::egen()) {
-            unset($_SESSION['vp_hus']);
+            unset($_SESSION[$k]);
         } else {
-            $_SESSION['vp_hus'] = $v;
+            $_SESSION[$k] = $v;
         }
     }
-    $v = $_SESSION['vp_hus'] ?? null;
+    $v = $_SESSION[$k] ?? null;
     if (!is_int($v) || !husstand_valg_her()) {
         return null;
     }
     if (!in_array($v, husstand_muligheder(), true)) {
-        unset($_SESSION['vp_hus']);
+        unset($_SESSION[$k]);
         return null;
     }
     return $v;
@@ -251,6 +255,11 @@ function del_ny(): array
     $noegle = 'd1_' . bin2hex(random_bytes(20));
     $udloeb = time() + DEL_MINUTTER * 60;
     meta_set(del_noegle_k($noegle), (string)$udloeb);
+    // projektets navn i adgangssystemet, så delt visning kan vise husstandenes beskrivelser
+    $projekt = (string)($GLOBALS['vp_bruger']['projekt'] ?? '');
+    if ($projekt !== '') {
+        meta_set('del_projekt', $projekt);
+    }
     return [$noegle, $udloeb];
 }
 
@@ -351,10 +360,23 @@ function del_links(string $html): string
     if ($n === null) {
         return $html;
     }
-    return preg_replace_callback('/\b(href|action)="(\?[^"#]*|\.\/)(#[^"]*)?"/', function ($m) use ($n) {
+    // valgt anden husstand følger også med i linkene (uden cookies huskes valget ikke)
+    $hus = viser_anden() ? (int)Nummer::get() : null;
+    // GET-formularer (fx valg af husstand og sammenligning) får nøglen med som skjult felt
+    $html = preg_replace_callback('/<form\b[^>]*\bmethod="get"[^>]*>/i', function ($m) use ($n, $hus) {
+        $f = '<input type="hidden" name="del" value="' . h($n) . '">';
+        if ($hus !== null && !str_contains($m[0], 'hus-valg')) {
+            $f .= '<input type="hidden" name="hus" value="' . $hus . '">';
+        }
+        return $m[0] . $f;
+    }, $html);
+    return preg_replace_callback('/\b(href|action)="(\?[^"#]*|\.\/)(#[^"]*)?"/', function ($m) use ($n, $hus) {
         $q = $m[2] === './' ? '?' : $m[2];
         if (preg_match('/(^|[?&;])del=/', $q)) {
             return $m[0];
+        }
+        if ($hus !== null && !preg_match('/(^|[?&;])hus=/', $q)) {
+            $q .= ($q === '?' ? '' : '&amp;') . 'hus=' . $hus;
         }
         $q .= ($q === '?' ? '' : '&amp;') . 'del=' . rawurlencode($n);
         return $m[1] . '="' . $q . ($m[3] ?? '') . '"';

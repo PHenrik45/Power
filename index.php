@@ -230,7 +230,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
 <title><?= h($deviceName) ?> – varmepumpe</title>
 <link rel="stylesheet" href="<?= asset('assets/style.css') ?>">
 </head>
-<body<?= del_noegle() !== null ? ' data-del="' . h(del_noegle()) . '"' : '' ?>>
+<body<?= del_noegle() !== null ? ' data-del="' . h(del_noegle()) . '"' . (viser_anden() ? ' data-hus="' . (int)Nummer::get() . '"' : '') : '' ?>>
 <header class="top">
   <div>
     <h1><?= h($deviceName) ?></h1>
@@ -289,13 +289,13 @@ if (count($husMul) > 1 || ($husMul && Nummer::egen() === null)):
     <select id="hus" name="hus" onchange="this.form.submit()">
       <?php if (Nummer::egen() === null): ?><option value=""<?= Nummer::get() === null ? ' selected' : '' ?>>Vælg husstand</option><?php endif; ?>
       <?php foreach ($husMul as $hn): ?>
-        <option value="<?= (int)$hn ?>"<?= $hn === Nummer::get() ? ' selected' : '' ?>><?= h($hNavn($hn)) ?><?= $hn === Nummer::egen() ? ' (min husstand)' : '' ?></option>
+        <option value="<?= (int)$hn ?>"<?= $hn === Nummer::get() ? ' selected' : '' ?>><?= h($hNavn($hn)) ?><?= $hn === Nummer::egen() ? (delt() ? ' (har delt linket)' : ' (min husstand)') : '' ?></option>
       <?php endforeach; ?>
     </select>
     <noscript><button type="submit">Vis</button></noscript>
     <?php if (viser_anden() && Nummer::egen() !== null): ?>
-      <span class="hint">Du ser data fra <?= h($hNavn((int)Nummer::get())) ?> med dine egne indstillinger og parametervalg.
-        <a href="?side=<?= h($side) ?>&amp;hus=<?= (int)Nummer::egen() ?>">Tilbage til min husstand</a></span>
+      <span class="hint">Du ser data fra <?= h($hNavn((int)Nummer::get())) ?> med <?= delt() ? 'indstillingerne fra ' . h($hNavn((int)Nummer::egen())) : 'dine egne indstillinger og parametervalg' ?>.
+        <a href="?side=<?= h($side) ?>&amp;hus=<?= (int)Nummer::egen() ?>">Tilbage til <?= delt() ? h($hNavn((int)Nummer::egen())) : 'min husstand' ?></a></span>
     <?php endif; ?>
   </form>
 <?php endif; ?>
@@ -587,7 +587,7 @@ if (count($husMul) > 1 || ($husMul && Nummer::egen() === null)):
   <section class="card gulvvarme">
     <h2>Gulvvarme</h2>
     <p>Gulvvarme er privat og vises kun for husstanden selv.<?php if (viser_anden() && Nummer::egen() !== null): ?>
-      <a href="?side=gulvvarme&amp;hus=<?= (int)Nummer::egen() ?>">Vis min egen gulvvarme</a><?php endif; ?></p>
+      <a href="?side=gulvvarme&amp;hus=<?= (int)Nummer::egen() ?>"><?= delt() ? 'Vis gulvvarmen for ' . h(husstand_beskrivelser()[(int)Nummer::egen()] ?? 'husstanden, der har delt linket') : 'Vis min egen gulvvarme' ?></a><?php endif; ?></p>
   </section>
 <?php elseif ($side === 'gulvvarme'):
     $perioder = ['dag' => ['Døgn', 86400, 600], 'uge' => ['Uge', 7 * 86400, 3600], 'maaned' => ['Måned', 30 * 86400, 3 * 3600]];
@@ -657,8 +657,8 @@ if (count($husMul) > 1 || ($husMul && Nummer::egen() === null)):
     $fk = fn(?float $v) => $v === null ? '–' : number_format($v, $v >= 100 ? 0 : 1, ',', '.') . ' kWh';
     $names = fn(array $ids) => implode(' + ', array_map(fn($i) => $points[$i]['name'] . " ($i)", $ids));
     // Sammenligning med en anden husstand eller gennemsnittet af alle andre
-    // Delt visning: kun den delende husstands data – ingen sammenligning med andre
-    $andre = delt() ? [] : array_values(array_filter(husstande(), fn($n) => $n !== nummer()));
+    // Også i delt visning: modtageren kan se de andre husstande, så sammenligningen er med
+    $andre = array_values(array_filter(husstande(), fn($n) => $n !== nummer()));
     // Beskrivelsen fra admin (BrugerAdgang) – nummeret kun, hvis der ingen beskrivelse er
     $beskr = husstand_beskrivelser();
     foreach (($GLOBALS['vp_bruger']['numre'] ?? []) as $bn) {

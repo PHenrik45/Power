@@ -1850,6 +1850,9 @@ function husstand_beskrivelser(): array
     }
     $cache = [];
     $projekt = (string)($GLOBALS['vp_bruger']['projekt'] ?? '');
+    if ($projekt === '' && delt() !== null) {
+        $projekt = (string)meta_get('del_projekt', (int)delt()['nummer']); // gemt da linket blev lavet
+    }
     if ($projekt === '' || !function_exists('auth_config') || !function_exists('auth_connect')) {
         return $cache;
     }
