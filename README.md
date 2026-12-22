@@ -42,7 +42,7 @@ Meta gemmer kun nøglens SHA-256 og udløbstiden under nummeret; "Stop deling nu
 
 **Dataudtræk (CSV):** `api.php?mode=csv&dage=30` giver time for time for alle husstande, man kan se (el, varme,
 COP, kompressor, driftsprioritering, temperaturer, GP1, flow, gradminutter, ventilation – se `lib/Eksport.php`).
-Med `&del=…` kan det hentes uden login, så en AI selv kan hente filen. Gulvvarme er ikke med.
+Med `&del=…` – eller den korte form `api.php?csv=<nøgle>` (30 dage, uden `&`) – kan det hentes uden login, så en AI selv kan hente filen. Gulvvarme er ikke med.
 
 Med adgang gælder: **alt skrives kun for brugerens eget nummer** (én husstand/varmepumpe pr. nummer).
 

@@ -432,11 +432,11 @@ if (count($husMul) > 1 || ($husMul && Nummer::egen() === null)):
         <button type="button" onclick="var i=document.getElementById('del-url');i.select();(navigator.clipboard?navigator.clipboard.writeText(i.value):Promise.reject()).then(function(){this.textContent='Kopieret';}.bind(this),function(){document.execCommand('copy');})">Kopiér</button></p>
       <p><strong>Data til AI (CSV)</strong> – time for time for alle husstande de seneste 30 dage. Giv adressen til fx ChatGPT,
         så kan den selv hente tallene, mens linket virker:</p>
-      <?php $csvUrl = 'https://' . ($_SERVER['HTTP_HOST'] ?? '') . rtrim(dirname($_SERVER['SCRIPT_NAME'] ?? '/'), '/') . '/api.php?mode=csv&dage=30&del=' . $delLink[0]; ?>
+      <?php $csvUrl = 'https://' . ($_SERVER['HTTP_HOST'] ?? '') . rtrim(dirname($_SERVER['SCRIPT_NAME'] ?? '/'), '/') . '/api.php?csv=' . $delLink[0]; ?>
       <p class="del-link"><input type="text" readonly value="<?= h($csvUrl) ?>" class="noegle" id="del-csv" onclick="this.select()">
         <button type="button" onclick="var i=document.getElementById('del-csv');i.select();(navigator.clipboard?navigator.clipboard.writeText(i.value):Promise.reject()).then(function(){this.textContent='Kopieret';}.bind(this),function(){document.execCommand('copy');})">Kopiér</button></p>
       <p class="hint">Fx: “Hent CSV-filen på denne adresse og sammenlign COP, elforbrug, varmeproduktion og kompressorens drift for de to husstande over samme tidsrum: …”.
-        Antal dage kan ændres i adressen (<code>dage=</code> 1–90).</p>
+        Virker det ikke, så hent filen under <a href="#udtraek">Dataudtræk</a> og upload den til AI'en i stedet.</p>
     <?php elseif ($delAktiv): ?>
       <p>Der er et aktivt delingslink, som virker til kl. <?= h(date('H:i', $delAktiv)) ?>.</p>
     <?php endif; ?>
