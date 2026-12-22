@@ -609,6 +609,15 @@ function asset(string $path): string
     return h($path . (is_file($file) ? '?v=' . filemtime($file) : ''));
 }
 
+/** Kort titel ud fra pumpens navn: "NIBE S735-7 E EM 3x400V DK" → "NIBE S735 data". */
+function kort_titel(string $navn): string
+{
+    if (preg_match('/^(\S+)\s+([A-Z]+\d+)/u', trim($navn), $m)) {
+        return $m[1] . ' ' . $m[2] . ' data';
+    }
+    return trim($navn) !== '' ? trim($navn) . ' data' : 'Varmepumpe data';
+}
+
 function h(?string $s): string
 {
     return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');

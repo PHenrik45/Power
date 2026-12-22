@@ -228,13 +228,37 @@ if (del_noegle() !== null) { ob_start('del_links'); }
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title><?= h($deviceName) ?> – varmepumpe</title>
+<title><?= h(kort_titel($deviceName)) ?></title>
 <link rel="stylesheet" href="<?= asset('assets/style.css') ?>">
 </head>
 <body<?= del_noegle() !== null ? ' data-del="' . h(del_noegle()) . '"' . (viser_anden() ? ' data-hus="' . (int)Nummer::get() . '"' : '') : '' ?>>
 <header class="top">
-  <div>
-    <h1><?= h($deviceName) ?></h1>
+  <div class="titel">
+    <div class="titel-linje">
+    <h1><?= h(kort_titel($deviceName)) ?></h1>
+    <?php
+    // Valg af husstand øverst (ikke i delt visning, på Indstillinger eller Administration)
+    $husMul = husstand_valg_her() ? husstand_muligheder() : [];
+    if (count($husMul) > 1 || ($husMul && Nummer::egen() === null)):
+        $hb = husstand_beskrivelser();
+        foreach (($GLOBALS['vp_bruger']['numre'] ?? []) as $bn) {
+            if (!isset($hb[(int)$bn['nummer']]) && trim((string)$bn['beskrivelse']) !== '') {
+                $hb[(int)$bn['nummer']] = trim((string)$bn['beskrivelse']);
+            }
+        }
+        $hNavn = fn(int $n) => $hb[$n] ?? 'Husstand nr. ' . $n;
+    ?>
+      <nav class="hus-valg" aria-label="Vis data fra">
+        <strong>Vis data fra</strong>
+        <?php foreach ($husMul as $hn): ?>
+          <a class="valg<?= $hn === Nummer::get() ? ' on' : '' ?>" href="?side=<?= h($side) ?>&amp;hus=<?= (int)$hn ?>"<?= $hn === Nummer::get() ? ' aria-current="true"' : '' ?>><?= h($hNavn($hn)) ?><?= $hn === Nummer::egen() ? (delt() ? ' (har delt linket)' : ' (min husstand)') : '' ?></a>
+        <?php endforeach; ?>
+        <?php if (viser_anden() && Nummer::egen() !== null): ?>
+          <span class="hint">Du ser data fra <?= h($hNavn((int)Nummer::get())) ?> med <?= delt() ? 'indstillingerne fra ' . h($hNavn((int)Nummer::egen())) : 'dine egne indstillinger og parametervalg' ?>.</span>
+        <?php endif; ?>
+      </nav>
+    <?php endif; ?>
+    </div>
     <?php
       $kortKl = $lastCollect ? (date('Y-m-d', (int)$lastCollect) === date('Y-m-d') ? 'kl. ' . date('H:i', (int)$lastCollect) : date('d-m', (int)$lastCollect) . ' kl. ' . date('H:i', (int)$lastCollect)) : null;
       $korselOk = !$lastRun || ($lastRun['ok'] && !str_contains((string)$lastRun['msg'], 'kunne ikke'));
@@ -263,37 +287,17 @@ if (del_noegle() !== null) { ob_start('del_links'); }
   </div>
   <?php if (offentlig() && !$spaerret): ?><span class="hint kun-visning">Kun visning</span><?php endif; ?>
   <?= adgang_dropdown('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>', 'projekt-menu') ?>
-<?php
-// Valg af husstand øverst (ikke i delt visning, på Indstillinger eller Administration)
-$husMul = husstand_valg_her() ? husstand_muligheder() : [];
-if (count($husMul) > 1 || ($husMul && Nummer::egen() === null)):
-    $hb = husstand_beskrivelser();
-    foreach (($GLOBALS['vp_bruger']['numre'] ?? []) as $bn) {
-        if (!isset($hb[(int)$bn['nummer']]) && trim((string)$bn['beskrivelse']) !== '') {
-            $hb[(int)$bn['nummer']] = trim((string)$bn['beskrivelse']);
-        }
-    }
-    $hNavn = fn(int $n) => $hb[$n] ?? 'Husstand nr. ' . $n;
-?>
-  <nav class="hus-valg top-hus" aria-label="Vis data fra">
-    <strong>Vis data fra</strong>
-    <?php foreach ($husMul as $hn): ?>
-      <a class="valg<?= $hn === Nummer::get() ? ' on' : '' ?>" href="?side=<?= h($side) ?>&amp;hus=<?= (int)$hn ?>"<?= $hn === Nummer::get() ? ' aria-current="true"' : '' ?>><?= h($hNavn($hn)) ?><?= $hn === Nummer::egen() ? (delt() ? ' (har delt linket)' : ' (min husstand)') : '' ?></a>
-    <?php endforeach; ?>
-    <?php if (viser_anden() && Nummer::egen() !== null): ?>
-      <span class="hint">Du ser data fra <?= h($hNavn((int)Nummer::get())) ?> med <?= delt() ? 'indstillingerne fra ' . h($hNavn((int)Nummer::egen())) : 'dine egne indstillinger og parametervalg' ?>.</span>
-    <?php endif; ?>
-  </nav>
-<?php endif; ?>
   <nav>
     <a href="?side=energilog" class="<?= $side === 'energilog' ? 'on' : '' ?>">Energilog</a>
     <a href="?side=elpris" class="<?= $side === 'elpris' ? 'on' : '' ?>">Elpris</a>
-    <a href="?side=oversigt" class="<?= $side === 'oversigt' ? 'on' : '' ?>">Oversigt</a>
+    <a href="?side=oversigt" class="<?= $side === 'oversigt' ? 'on' : '' ?>">Nøgletal</a>
     <a href="?side=historik" class="<?= $side === 'historik' ? 'on' : '' ?>">Historik</a>
     <a href="?side=temperaturer" class="<?= $side === 'temperaturer' ? 'on' : '' ?>">Temperaturer</a>
     <a href="?side=ventilation" class="<?= $side === 'ventilation' ? 'on' : '' ?>">Ventilation</a>
     <a href="?side=varmekreds" class="<?= $side === 'varmekreds' ? 'on' : '' ?>">Varmekreds</a>
+    <?php if (Gulvvarme::harData()): ?>
     <a href="?side=gulvvarme" class="<?= $side === 'gulvvarme' ? 'on' : '' ?>">Gulvvarme</a>
+    <?php endif; ?>
     <a href="?side=alle" class="<?= $side === 'alle' ? 'on' : '' ?>">Alle parametre</a>
     <?php if (!offentlig()): ?>
     <a href="?side=indstillinger" class="<?= $side === 'indstillinger' ? 'on' : '' ?>">Indstillinger</a>

@@ -97,6 +97,21 @@ final class Gulvvarme
         return Nummer::egen() !== null && Nummer::get() === Nummer::egen();
     }
 
+    /** Er der gulvvarmedata, som må ses (til menupunktet)? */
+    public static function harData(): bool
+    {
+        static $svar = null;
+        if ($svar === null) {
+            try {
+                $svar = Nummer::get() !== null && self::maaSes() && self::tabelFindes()
+                    && (bool)db()->query('SELECT 1 FROM ' . t('Gulvvarme') . ' WHERE nummer = ' . (int)nummer() . ' LIMIT 1')->fetchColumn();
+            } catch (Throwable $e) {
+                $svar = false;
+            }
+        }
+        return $svar;
+    }
+
     public static function seneste(): array
     {
         if (!self::maaSes()) {
