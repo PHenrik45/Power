@@ -304,6 +304,11 @@ function del_visning(): ?array
     if (!in_array(basename((string)($_SERVER['SCRIPT_NAME'] ?? '')), ['index.php', 'api.php'], true)) {
         return null;
     }
+    // Kort CSV-adresse til AI-værktøjer: api.php?csv=<nøgle> (ingen &, som nogle værktøjer ødelægger)
+    if (basename((string)($_SERVER['SCRIPT_NAME'] ?? '')) === 'api.php' && isset($_GET['csv']) && !isset($_GET['del'])) {
+        $_GET['del'] = (string)$_GET['csv'];
+        $_GET['mode'] = 'csv';
+    }
     if (isset($_GET['del'])) {
         $noegle = (string)$_GET['del'];
         unset($_SESSION['vp_del']);
