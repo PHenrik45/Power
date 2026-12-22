@@ -272,9 +272,11 @@ a.valg { display: inline-block; padding: 5px 12px; border-radius: 6px; border: 1
 a.valg:hover { border-color: var(--accent); }
 a.valg.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 
-/* Øverst i headeren: valg af husstand (over titel og menu) */
-.top .top-hus { order: -1; flex-basis: 100%; margin: 0; font-size: 14px; }
-.top .top-hus a.valg { padding: 3px 10px; font-size: 13px; }
+/* Titel og valg af husstand på samme linje øverst */
+.top .titel { flex-basis: 100%; }
+.titel-linje { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
+.titel-linje .hus-valg { margin: 0; font-size: 14px; }
+.titel-linje .hus-valg a.valg { padding: 3px 10px; font-size: 13px; }
 
 /* Statuslinje: "Opdateret kl. HH:MM" + ikon; detaljer ved klik */
 .status-linje { position: relative; margin-top: 2px; font-size: 13px; color: var(--muted); }
