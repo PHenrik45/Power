@@ -40,6 +40,10 @@ nummer i 15 minutter for en, der ikke er tilmeldt – kun til læsning. Modtager
 aktive husstande ("Vis data fra") og sammenligne; den delende husstands indstillinger bruges, og gulvvarme vises kun for den delende husstand.
 Meta gemmer kun nøglens SHA-256 og udløbstiden under nummeret; "Stop deling nu" sletter alle aktive links.
 
+**Dataudtræk (CSV):** `api.php?mode=csv&dage=30` giver time for time for alle husstande, man kan se (el, varme,
+COP, kompressor, driftsprioritering, temperaturer, GP1, flow, gradminutter, ventilation – se `lib/Eksport.php`).
+Med `&del=…` kan det hentes uden login, så en AI selv kan hente filen. Gulvvarme er ikke med.
+
 Med adgang gælder: **alt skrives kun for brugerens eget nummer** (én husstand/varmepumpe pr. nummer).
 
 **Vis data fra en anden husstand:** Øverst på datasiderne kan man vælge en anden aktiv husstand
