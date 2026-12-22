@@ -6,7 +6,7 @@ require __DIR__ . '/lib/MyUplink.php';
 require __DIR__ . '/lib/Gulvvarme.php';
 require __DIR__ . '/lib/Admin.php';
 
-$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'oversigt', 'historik', 'varmekreds', 'gulvvarme', 'indstillinger', 'temperaturer', 'ventilation'], true)
+$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'oversigt', 'historik', 'sammenligning', 'varmekreds', 'gulvvarme', 'indstillinger', 'temperaturer', 'ventilation'], true)
     || ($_GET['side'] ?? '') === 'administration' && er_admin() ? $_GET['side'] : 'energilog';
 $error = null;
 $points = $members = $alarms = $history = [];
@@ -256,6 +256,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     <a href="?side=elpris" class="<?= $side === 'elpris' ? 'on' : '' ?>">Elpris</a>
     <a href="?side=oversigt" class="<?= $side === 'oversigt' ? 'on' : '' ?>">Oversigt</a>
     <a href="?side=historik" class="<?= $side === 'historik' ? 'on' : '' ?>">Historik</a>
+    <a href="?side=sammenligning" class="<?= $side === 'sammenligning' ? 'on' : '' ?>">Sammenligning</a>
     <a href="?side=temperaturer" class="<?= $side === 'temperaturer' ? 'on' : '' ?>">Temperaturer</a>
     <a href="?side=ventilation" class="<?= $side === 'ventilation' ? 'on' : '' ?>">Ventilation</a>
     <a href="?side=varmekreds" class="<?= $side === 'varmekreds' ? 'on' : '' ?>">Varmekreds</a>
@@ -412,12 +413,15 @@ if (count($husMul) > 1 || ($husMul && Nummer::egen() === null)):
         $delAktiv = del_aktiv(); ?>
   <section class="card" id="deling">
     <h2>Del dine data</h2>
-    <p class="hint">Lav et link, som andre kan åbne uden at være tilmeldt. Det viser kun dine data (dette nummer), kun til læsning,
+    <p class="hint">Lav et link, som andre kan åbne uden at være tilmeldt. Det viser dine data og – ligesom for dig – de andre husstandes data (gulvvarme kun din egen), kun til læsning,
       og virker i <?= DEL_MINUTTER ?> minutter. Alle med linket kan se data, så længe det virker.</p>
     <?php if ($delUrl): ?>
       <p><strong>Dit delingslink</strong> – virker til kl. <?= h(date('H:i', (int)$delLink[1])) ?>:</p>
       <p class="del-link"><input type="text" readonly value="<?= h($delUrl) ?>" class="noegle" id="del-url" onclick="this.select()">
         <button type="button" onclick="var i=document.getElementById('del-url');i.select();(navigator.clipboard?navigator.clipboard.writeText(i.value):Promise.reject()).then(function(){this.textContent='Kopieret';}.bind(this),function(){document.execCommand('copy');})">Kopiér</button></p>
+      <p class="hint">Direkte til sammenligningen af alle husstande (godt til fx en AI, der kun kan åbne én adresse):</p>
+      <p class="del-link"><input type="text" readonly value="<?= h($delUrl . '&side=sammenligning&dage=14') ?>" class="noegle" id="del-url-sam" onclick="this.select()">
+        <button type="button" onclick="var i=document.getElementById('del-url-sam');i.select();(navigator.clipboard?navigator.clipboard.writeText(i.value):Promise.reject()).then(function(){this.textContent='Kopieret';}.bind(this),function(){document.execCommand('copy');})">Kopiér</button></p>
     <?php elseif ($delAktiv): ?>
       <p>Der er et aktivt delingslink, som virker til kl. <?= h(date('H:i', $delAktiv)) ?>.</p>
     <?php endif; ?>
@@ -577,6 +581,64 @@ if (count($husMul) > 1 || ($husMul && Nummer::egen() === null)):
       <?php if (!offentlig()): ?>Vælg selv under <a href="?side=indstillinger">Indstillinger</a>.<?php endif; ?></p>
   </section>
 
+<?php elseif ($side === 'sammenligning'):
+    $sDage = in_array((int)($_GET['dage'] ?? 14), [7, 14, 30], true) ? (int)($_GET['dage'] ?? 14) : 14;
+    $sHus = husstand_muligheder() ?: [nummer()];
+    usort($sHus, fn($a, $b) => [(int)($a !== nummer()), $a] <=> [(int)($b !== nummer()), $b]); // den viste husstand først
+    $sNavne = husstand_beskrivelser();
+    $sNavn = fn(int $n) => $sNavne[$n] ?? 'Husstand nr. ' . $n;
+    $sData = [];
+    foreach ($sHus as $hn) {
+        $sData[$hn] = sammenligning_dage($hn, $sDage);
+    }
+    $sSum = array_map('sammenligning_sum', $sData);
+    $n1 = fn($v, int $d = 1, string $u = '') => $v === null ? '–' : number_format((float)$v, $d, ',', '.') . ($u !== '' ? " $u" : '');
+?>
+  <section class="card sammenligning">
+    <h2>Sammenligning af husstande</h2>
+    <p class="hint">Elforbrug, varmeproduktion, COP og kompressorens drift for hver husstand over de samme hele døgn
+      (<?= h(date('d-m-Y', strtotime("-$sDage days", strtotime('today')))) ?> – <?= h(date('d-m-Y', strtotime('yesterday'))) ?>). I dag er ikke med.
+      Tallene kommer fra varmepumpernes egne målere. Kompressorens driftstimer og starter er stigningen i pumpens tællere i døgnet.</p>
+    <nav class="sammen-valg" aria-label="Periode">
+      <strong>Periode</strong>
+      <?php foreach ([7, 14, 30] as $pd): ?>
+        <a class="valg<?= $pd === $sDage ? ' on' : '' ?>" href="?side=sammenligning&amp;dage=<?= $pd ?>"><?= $pd ?> dage</a>
+      <?php endforeach; ?>
+    </nav>
+
+    <h3>Samlet for perioden</h3>
+    <div class="table-wrap"><table class="vk-tabel sam-tabel">
+      <thead><tr><th></th><?php foreach ($sHus as $hn): ?><th class="tal"><?= h($sNavn($hn)) ?></th><?php endforeach; ?></tr></thead>
+      <tbody>
+        <tr><td>Gns. udetemperatur</td><?php foreach ($sHus as $hn): ?><td class="tal"><?= h($n1($sSum[$hn]['ude'], 1, '°C')) ?></td><?php endforeach; ?></tr>
+        <tr><td>Elforbrug</td><?php foreach ($sHus as $hn): ?><td class="tal"><?= h($n1($sSum[$hn]['el'], 1, 'kWh')) ?></td><?php endforeach; ?></tr>
+        <tr><td>Varmeproduktion</td><?php foreach ($sHus as $hn): ?><td class="tal"><?= h($n1($sSum[$hn]['varme'], 1, 'kWh')) ?></td><?php endforeach; ?></tr>
+        <tr><td>COP (varme ÷ el)</td><?php foreach ($sHus as $hn): ?><td class="tal"><?= h($n1($sSum[$hn]['cop'], 2)) ?></td><?php endforeach; ?></tr>
+        <tr><td>Kompressor, driftstimer</td><?php foreach ($sHus as $hn): ?><td class="tal"><?= h($n1($sSum[$hn]['drift'], 0, 't')) ?></td><?php endforeach; ?></tr>
+        <tr><td>Kompressor, starter</td><?php foreach ($sHus as $hn): ?><td class="tal"><?= h($n1($sSum[$hn]['starter'], 0)) ?></td><?php endforeach; ?></tr>
+        <tr><td>Driftstimer pr. start</td><?php foreach ($sHus as $hn): ?><td class="tal"><?= h($n1($sSum[$hn]['pr_start'], 1, 't')) ?></td><?php endforeach; ?></tr>
+        <tr><td>Hele døgn målt</td><?php foreach ($sHus as $hn): ?><td class="tal"><?= (int)$sSum[$hn]['hele'] ?> af <?= (int)$sSum[$hn]['dage'] ?></td><?php endforeach; ?></tr>
+      </tbody>
+    </table></div>
+
+    <?php foreach ($sHus as $hn): ?>
+    <h3 style="margin-top:18px">Døgn for døgn – <?= h($sNavn($hn)) ?></h3>
+    <div class="table-wrap"><table class="vk-tabel sam-tabel">
+      <thead><tr><th>Dato</th><th class="tal">Ude</th><th class="tal">El</th><th class="tal">Varme</th><th class="tal">COP</th>
+        <th class="tal">Driftstimer</th><th class="tal">Starter</th><th class="tal">Gns. Hz i drift</th></tr></thead>
+      <tbody>
+      <?php foreach (array_reverse($sData[$hn]) as $r): ?>
+        <tr<?= $r['hel'] ? '' : ' class="faa"' ?>><td><?= h(date('d-m-Y', strtotime($r['dato']))) ?></td>
+          <td class="tal"><?= h($n1($r['ude'], 1, '°C')) ?></td><td class="tal"><?= h($n1($r['el'], 1, 'kWh')) ?></td>
+          <td class="tal"><?= h($n1($r['varme'], 1, 'kWh')) ?></td><td class="tal"><?= h($n1($r['cop'], 2)) ?></td>
+          <td class="tal"><?= h($n1($r['drift'], 1, 't')) ?></td><td class="tal"><?= h($n1($r['starter'], 0)) ?></td>
+          <td class="tal"><?= h($n1($r['hz'], 0, 'Hz')) ?></td></tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table></div>
+    <?php endforeach; ?>
+    <p class="hint">Grå rækker: døgnet er ikke målt helt (fx før pumpen blev forbundet). COP for perioden regnes kun af døgn med både el og varme.</p>
+  </section>
 <?php elseif ($side === 'gulvvarme' && !Gulvvarme::maaSes()): ?>
   <section class="card gulvvarme">
     <h2>Gulvvarme</h2>
@@ -1163,7 +1225,7 @@ if (count($husMul) > 1 || ($husMul && Nummer::egen() === null)):
 <?php endif; ?>
 </main>
 
-<?php if (!$error && !$spaerretSide && !in_array($side, ['alle', 'indstillinger', 'administration'], true)): ?>
+<?php if (!$error && !$spaerretSide && !in_array($side, ['alle', 'indstillinger', 'administration', 'sammenligning'], true)): ?>
 <script src="assets/vendor/chart.umd.min.js"></script>
 <script src="assets/vendor/chartjs-adapter-date-fns.bundle.min.js"></script>
 <?php endif; ?>
