@@ -235,23 +235,56 @@ if (del_noegle() !== null) { ob_start('del_links'); }
 <header class="top">
   <div>
     <h1><?= h($deviceName) ?></h1>
-    <p class="sub">
-      <?php if ($lastCollect): ?>
-        Opdateret <?= h(date('d-m-Y H:i', (int)$lastCollect)) ?>
-        <?php if ($stale): ?><span class="warn">· data er mere end 30 min gamle</span><?php endif; ?>
-      <?php else: ?>
-        Ingen data endnu<?= $forbundet ? ' – data hentes inden for 10 minutter' : '' ?>
-      <?php endif; ?>
-    </p>
-    <?php if ($lastRun): ?>
-    <p class="sub <?= $lastRun['ok'] ? '' : 'warn' ?>" title="<?= h($lastRun['msg']) ?>">
-      Seneste kørsel <?= h(date('d-m H:i', (int)$lastRun['t'])) ?> via <?= h($lastRun['via']) ?>:
-      <?= h($lastRun['ok'] && !str_contains($lastRun['msg'], 'kunne ikke') ? mb_strimwidth(trim($lastRun['msg']), 0, 90, '…') : trim($lastRun['msg'])) ?>
-    </p>
-    <?php endif; ?>
+    <?php
+      $kortKl = $lastCollect ? (date('Y-m-d', (int)$lastCollect) === date('Y-m-d') ? 'kl. ' . date('H:i', (int)$lastCollect) : date('d-m', (int)$lastCollect) . ' kl. ' . date('H:i', (int)$lastCollect)) : null;
+      $korselOk = !$lastRun || ($lastRun['ok'] && !str_contains((string)$lastRun['msg'], 'kunne ikke'));
+      $statusOk = $lastCollect && !$stale && $korselOk;
+    ?>
+    <details class="status-linje">
+      <summary>
+        <span><?= $kortKl ? 'Opdateret ' . h($kortKl) : 'Ingen data endnu' ?></span>
+        <?php if ($statusOk): ?>
+          <svg class="status-ikon ok" viewBox="0 0 24 24" aria-label="Detaljer"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v6M12 7.5v.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        <?php else: ?>
+          <svg class="status-ikon gul" viewBox="0 0 24 24" aria-label="Advarsel – se detaljer"><path d="M12 3 2 21h20L12 3z" fill="#f2c200" stroke="#b38f00" stroke-width="1.2" stroke-linejoin="round"/><path d="M12 10v5M12 17.5v.5" stroke="#3a2f00" stroke-width="2" stroke-linecap="round"/></svg>
+        <?php endif; ?>
+      </summary>
+      <div class="status-tekst">
+        <?php if ($lastCollect): ?>
+          <p>Opdateret <?= h(date('d-m-Y H:i', (int)$lastCollect)) ?><?php if ($stale): ?> – <span class="warn">data er mere end 30 min gamle</span><?php endif; ?>.</p>
+        <?php else: ?>
+          <p>Ingen data endnu<?= $forbundet ? ' – data hentes inden for 10 minutter' : '' ?>.</p>
+        <?php endif; ?>
+        <?php if ($lastRun): ?>
+          <p class="<?= $korselOk ? '' : 'warn' ?>">Seneste kørsel <?= h(date('d-m-Y H:i', (int)$lastRun['t'])) ?> via <?= h($lastRun['via']) ?>: <?= h(trim((string)$lastRun['msg'])) ?></p>
+        <?php endif; ?>
+      </div>
+    </details>
   </div>
   <?php if (offentlig() && !$spaerret): ?><span class="hint kun-visning">Kun visning</span><?php endif; ?>
   <?= adgang_dropdown('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>', 'projekt-menu') ?>
+<?php
+// Valg af husstand øverst (ikke i delt visning, på Indstillinger eller Administration)
+$husMul = husstand_valg_her() ? husstand_muligheder() : [];
+if (count($husMul) > 1 || ($husMul && Nummer::egen() === null)):
+    $hb = husstand_beskrivelser();
+    foreach (($GLOBALS['vp_bruger']['numre'] ?? []) as $bn) {
+        if (!isset($hb[(int)$bn['nummer']]) && trim((string)$bn['beskrivelse']) !== '') {
+            $hb[(int)$bn['nummer']] = trim((string)$bn['beskrivelse']);
+        }
+    }
+    $hNavn = fn(int $n) => $hb[$n] ?? 'Husstand nr. ' . $n;
+?>
+  <nav class="hus-valg top-hus" aria-label="Vis data fra">
+    <strong>Vis data fra</strong>
+    <?php foreach ($husMul as $hn): ?>
+      <a class="valg<?= $hn === Nummer::get() ? ' on' : '' ?>" href="?side=<?= h($side) ?>&amp;hus=<?= (int)$hn ?>"<?= $hn === Nummer::get() ? ' aria-current="true"' : '' ?>><?= h($hNavn($hn)) ?><?= $hn === Nummer::egen() ? (delt() ? ' (har delt linket)' : ' (min husstand)') : '' ?></a>
+    <?php endforeach; ?>
+    <?php if (viser_anden() && Nummer::egen() !== null): ?>
+      <span class="hint">Du ser data fra <?= h($hNavn((int)Nummer::get())) ?> med <?= delt() ? 'indstillingerne fra ' . h($hNavn((int)Nummer::egen())) : 'dine egne indstillinger og parametervalg' ?>.</span>
+    <?php endif; ?>
+  </nav>
+<?php endif; ?>
   <nav>
     <a href="?side=energilog" class="<?= $side === 'energilog' ? 'on' : '' ?>">Energilog</a>
     <a href="?side=elpris" class="<?= $side === 'elpris' ? 'on' : '' ?>">Elpris</a>
@@ -272,28 +305,6 @@ if (del_noegle() !== null) { ob_start('del_links'); }
 </header>
 
 <main>
-<?php
-// Valg af husstand øverst (ikke i delt visning, på Indstillinger eller Administration)
-$husMul = husstand_valg_her() ? husstand_muligheder() : [];
-if (count($husMul) > 1 || ($husMul && Nummer::egen() === null)):
-    $hb = husstand_beskrivelser();
-    foreach (($GLOBALS['vp_bruger']['numre'] ?? []) as $bn) {
-        if (!isset($hb[(int)$bn['nummer']]) && trim((string)$bn['beskrivelse']) !== '') {
-            $hb[(int)$bn['nummer']] = trim((string)$bn['beskrivelse']);
-        }
-    }
-    $hNavn = fn(int $n) => $hb[$n] ?? 'Husstand nr. ' . $n;
-?>
-  <nav class="hus-valg" aria-label="Vis data fra">
-    <strong>Vis data fra</strong>
-    <?php foreach ($husMul as $hn): ?>
-      <a class="valg<?= $hn === Nummer::get() ? ' on' : '' ?>" href="?side=<?= h($side) ?>&amp;hus=<?= (int)$hn ?>"<?= $hn === Nummer::get() ? ' aria-current="true"' : '' ?>><?= h($hNavn($hn)) ?><?= $hn === Nummer::egen() ? (delt() ? ' (har delt linket)' : ' (min husstand)') : '' ?></a>
-    <?php endforeach; ?>
-    <?php if (viser_anden() && Nummer::egen() !== null): ?>
-      <span class="hint">Du ser data fra <?= h($hNavn((int)Nummer::get())) ?> med <?= delt() ? 'indstillingerne fra ' . h($hNavn((int)Nummer::egen())) : 'dine egne indstillinger og parametervalg' ?>.</span>
-    <?php endif; ?>
-  </nav>
-<?php endif; ?>
 <?php if ($dl = delt()): ?>
   <div class="card delt-banner">Delt visning – kun til læsning. Linket udløber kl. <?= h(date('H:i', $dl['udloeb'])) ?>.
     <a href="?del=slut">Afslut</a></div>
