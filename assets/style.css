@@ -219,8 +219,7 @@ input.noegle { width: 100%; max-width: 560px; font-family: ui-monospace, monospa
 .gulv-tile .label { padding-right: 24px; }
 
 /* Energilog: sammenligning i kolonne til højre */
-.sammen-valg { margin: 6px 0 12px; }
-.sammen-valg select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--grid); background: var(--card); color: var(--text); margin-left: 6px; max-width: 100%; }
+.sammen-valg { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 6px 0 12px; }
 .el-box.sam .el-row, .el-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(6.5em, auto) minmax(9.5em, auto); gap: 12px; align-items: baseline; }
 .el-box.sam .el-row > strong, .el-head > span:not(:first-child) { text-align: right; }
 .el-head { padding: 0 14px; margin-top: 10px; font-size: 12px; font-weight: 600; color: var(--muted); }
@@ -267,5 +266,8 @@ form.admin-slet button.farlig { background: #d64545; border-color: #d64545; colo
 
 /* Valg af husstand */
 .hus-valg { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 0 14px; }
-.hus-valg label { font-weight: 600; }
-.hus-valg select { font: inherit; padding: 4px 8px; }
+/* valg som links (kan også følges af værktøjer uden JavaScript) */
+a.valg { display: inline-block; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--grid); background: var(--card);
+  color: var(--text); text-decoration: none; font-size: 14px; }
+a.valg:hover { border-color: var(--accent); }
+a.valg.on { background: var(--accent); border-color: var(--accent); color: #fff; }
