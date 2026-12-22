@@ -271,3 +271,20 @@ a.valg { display: inline-block; padding: 5px 12px; border-radius: 6px; border: 1
   color: var(--text); text-decoration: none; font-size: 14px; }
 a.valg:hover { border-color: var(--accent); }
 a.valg.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* Øverst i headeren: valg af husstand (over titel og menu) */
+.top .top-hus { order: -1; flex-basis: 100%; margin: 0; font-size: 14px; }
+.top .top-hus a.valg { padding: 3px 10px; font-size: 13px; }
+
+/* Statuslinje: "Opdateret kl. HH:MM" + ikon; detaljer ved klik */
+.status-linje { position: relative; margin-top: 2px; font-size: 13px; color: var(--muted); }
+.status-linje summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.status-linje summary::-webkit-details-marker { display: none; }
+.status-ikon { width: 16px; height: 16px; flex: none; }
+.status-ikon.ok { color: var(--muted); }
+.status-linje[open] .status-ikon.ok { color: var(--accent); }
+.status-tekst { position: absolute; left: 0; top: calc(100% + 6px); width: min(520px, 80vw); padding: 10px 14px;
+  background: var(--card); color: var(--text); border: 1px solid var(--grid); border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); z-index: 20; }
+.status-tekst p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.status-tekst p:last-child { margin-bottom: 0; }
