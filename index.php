@@ -1082,7 +1082,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
         <button type="button" class="btn" id="kf-default">Standardvalg</button>
       </span>
     </div>
-    <p class="hint">Klik <strong>+ Vis</strong> ud for en parameter i listen nedenfor for at få den med i toppen af oversigten – klik igen for at fjerne den. Ret rækkefølgen med pilene. Ændringer gemmes med det samme.</p>
+    <p class="hint">Klik <strong>+ Vis</strong> ud for en parameter i listen nedenfor for at få den med i toppen af oversigten – klik igen for at fjerne den. Ret rækkefølgen ved at trække i ⠿ (eller med pilene). Ændringer gemmes med det samme.</p>
     <ol id="kf-list" class="kf-list"></ol>
     <p class="hint" id="kf-status"></p>
     <h3>Beregnede nøgletal</h3>
