@@ -84,6 +84,31 @@ if ($side === 'administration') {
 } elseif (Nummer::get() === null) {
     $error = 'Vælg et nummer i menuen øverst til højre for at se data.';
 } else {
+    // Gulvvarme: udgang → fordelerrør (kun husstanden selv, ikke når en anden husstand vises)
+    if ($side === 'gulvvarme' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+        kraev_skriveadgang();
+        if (!same_origin()) {
+            http_response_code(403);
+            exit('Forkert oprindelse');
+        }
+        if (viser_anden() || !Gulvvarme::maaSes()) {
+            http_response_code(403);
+            exit('Kun din egen husstand kan ændres');
+        }
+        try {
+            $raekker = [];
+            foreach ((array)($_POST['udgang'] ?? []) as $i => $u) {
+                $raekker[] = ['udgang' => $u, 'fordeler' => $_POST['fordeler'][$i] ?? '', 'note' => $_POST['note'][$i] ?? ''];
+            }
+            $n = Gulvvarme::gemUdgange($raekker);
+            $_SESSION['vp_besked'] = ['ok' => true, 'tekst' => "Udgange og fordelerrør er gemt ($n rækker)."];
+        } catch (Throwable $e) {
+            error_log('index.php gulv_udgange: ' . $e->getMessage());
+            $_SESSION['vp_besked'] = ['ok' => false, 'tekst' => 'Kunne ikke gemme udgangene.'];
+        }
+        header('Location: ?side=gulvvarme#fordeler');
+        exit;
+    }
     // Gem indstillinger (POST → redirect, så en genindlæsning ikke sender formularen igen)
     if ($side === 'indstillinger' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         kraev_skriveadgang();
@@ -641,6 +666,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <p class="hint">Der er ikke modtaget målinger endnu<?= offentlig() ? '' : ' – opret en nøgle under <a href="?side=indstillinger#gulvvarme">Indstillinger</a> og sæt den ind i scriptet på Raspberry Pi\'en' ?>.</p>
     <?php else:
         $sidst = max(array_map(fn($r) => (int)$r['ts'], $rum));
+        $udg = Gulvvarme::udgange();
         $gGul = abs((float)str_replace(',', '.', (string)(opt('gulv_gul') ?? ''))) ?: 1.0;
         $gRoed = abs((float)str_replace(',', '.', (string)(opt('gulv_roed') ?? ''))) ?: 2.0;
         $ikonGul = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 1.5 21h21z" fill="#e0b000" stroke="#a07c00" stroke-width="1" stroke-linejoin="round"/><path d="M12 9v5.5" stroke="#1d1d1d" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.3" fill="#1d1d1d"/></svg>';
@@ -657,7 +683,8 @@ if (del_noegle() !== null) { ob_start('del_links'); }
             <div class="label"><?= h(preg_replace('/\s+udgang\s+\d+$/iu', '', $r['navn'])) ?></div>
             <div class="value"><?= $f($r['rum']) ?> °C</div>
             <div class="sub">Setpunkt <?= $f($r['setpunkt']) ?> °C<?= $r['rum'] !== null && $r['setpunkt'] !== null ? ' (' . ((float)$r['rum'] - (float)$r['setpunkt'] >= 0 ? '+' : '') . $f((float)$r['rum'] - (float)$r['setpunkt']) . ')' : '' ?><?= $r['fugt'] !== null ? ' · ' . $f($r['fugt'], 0) . ' %' : '' ?><?= $r['gulv'] !== null ? ' · gulv ' . $f($r['gulv']) . ' °C' : '' ?></div>
-            <div class="sub"><?= $r['varme'] ? '<span class="varme-til">● Varme til</span>' : 'Varme fra' ?></div>
+            <div class="sub"><?= $r['varme'] ? '<span class="varme-til">● Varme til</span>' : 'Varme fra' ?><?php
+              $fr = Gulvvarme::fordelerFor((string)$r['navn'], $udg); if ($fr): ?> · fordelerrør <?= h(implode(', ', $fr)) ?><?php endif; ?></div>
           </div>
         <?php endforeach; ?>
       </div>
@@ -682,6 +709,39 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <script type="application/json" id="gulv-data"><?= json_encode($gData, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script>
     <?php endif; ?>
   </section>
+  <?php if ($gOk && Gulvvarme::maaSes()):
+      $udg = Gulvvarme::udgange();
+      $kanRette = !offentlig() && !viser_anden(); ?>
+  <section class="card" id="fordeler">
+    <h2>Udgange og fordelerrør</h2>
+    <p class="hint">Hvilken udgang på Uponor-styringen der styrer hvilket rør på gulvvarmefordeleren, fx udgang <em>1a</em> → fordelerrør <em>5</em>.
+      Udgange, der passer til en termostat (fx "udgang 1" → 1, 1a, 1b), vises også på flisen ovenfor.</p>
+    <?php if ($kanRette): ?>
+    <form method="post" action="?side=gulvvarme#fordeler">
+      <div class="table-wrap"><table class="vk-tabel fordeler-tabel">
+        <thead><tr><th>Udgang</th><th>Fordelerrør</th><th>Rum / bemærkning</th></tr></thead>
+        <tbody>
+        <?php foreach (array_merge($udg, array_fill(0, max(3, 8 - count($udg)), ['udgang' => '', 'fordeler' => '', 'note' => ''])) as $r): ?>
+          <tr>
+            <td><input type="text" name="udgang[]" value="<?= h($r['udgang']) ?>" maxlength="40" placeholder="fx 1a" aria-label="Udgang"></td>
+            <td><input type="text" name="fordeler[]" value="<?= h($r['fordeler']) ?>" maxlength="40" placeholder="fx 5" aria-label="Fordelerrør"></td>
+            <td><input type="text" name="note[]" value="<?= h($r['note']) ?>" maxlength="40" placeholder="fx Stue" aria-label="Rum eller bemærkning"></td>
+          </tr>
+        <?php endforeach; ?>
+        </tbody>
+      </table></div>
+      <p><button type="submit">Gem</button> <span class="hint">Tomme rækker fjernes. Gem for at få flere tomme rækker.</span></p>
+    </form>
+    <?php elseif ($udg): ?>
+      <div class="table-wrap"><table class="vk-tabel fordeler-tabel">
+        <thead><tr><th>Udgang</th><th>Fordelerrør</th><th>Rum / bemærkning</th></tr></thead>
+        <tbody><?php foreach ($udg as $r): ?><tr><td><?= h($r['udgang']) ?></td><td><?= h($r['fordeler']) ?></td><td><?= h($r['note']) ?></td></tr><?php endforeach; ?></tbody>
+      </table></div>
+    <?php else: ?>
+      <p class="hint">Ingen udgange registreret.</p>
+    <?php endif; ?>
+  </section>
+  <?php endif; ?>
 
 <?php elseif ($side === 'energilog'):
     $el = energilog($points);

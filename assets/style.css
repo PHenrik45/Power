@@ -290,3 +290,7 @@ a.valg.on { background: var(--accent); border-color: var(--accent); color: #fff;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); z-index: 20; }
 .status-tekst p { margin: 0 0 6px; overflow-wrap: anywhere; }
 .status-tekst p:last-child { margin-bottom: 0; }
+
+/* Gulvvarme: udgange og fordelerrør */
+.fordeler-tabel input { font: inherit; width: 100%; min-width: 6em; padding: 4px 6px; border: 1px solid var(--grid); border-radius: 6px;
+  background: var(--card); color: var(--text); box-sizing: border-box; }
