@@ -980,5 +980,34 @@
           tooltip: { callbacks: { label: function (c) { return 'Varme til ' + n(c.parsed.y, 0) + ' % af tiden'; } } } },
       },
     });
+
+    // Afvigelse fra setpunkt lige nu: farve efter grænserne for gul trekant / rødt udråbstegn
+    var gul = j.gul || 1, roed = j.roed || 2;
+    var afv = j.rum.map(function (r) { return r.afv; });
+    var maks = Math.max(roed + 0.5, Math.max.apply(null, afv.map(function (v) { return Math.abs(v || 0); })) + 0.3);
+    makeChart(document.getElementById('gulv-afv'), 'gulv-afv', {
+      type: 'bar',
+      data: {
+        labels: j.rum.map(function (r) { return kort(r.navn); }),
+        datasets: [{ label: 'Afvigelse (°C)', data: afv,
+          backgroundColor: afv.map(function (v) {
+            var a = Math.abs(v || 0);
+            return a >= roed ? '#d64545' : (a >= gul ? '#e0b000' : '#1ea672');
+          }) }],
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        scales: {
+          x: { grid: { display: false } },
+          y: { min: -Math.ceil(maks), max: Math.ceil(maks), title: { display: true, text: '°C' },
+            grid: { color: function (c) { return c.tick.value === 0 ? '#888' : 'rgba(0,0,0,0.06)'; } } },
+        },
+        plugins: { legend: { display: false },
+          tooltip: { callbacks: { label: function (c) {
+            var v = c.parsed.y;
+            return (v > 0 ? 'For varmt: +' : (v < 0 ? 'For koldt: ' : 'Præcis på setpunktet: ')) + n(v, 1) + ' °C';
+          } } } },
+      },
+    });
   }
 })();

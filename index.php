@@ -630,6 +630,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
         'punkter' => $serie[$r['termostat']]['punkter'] ?? [],
         'sp' => $serie[$r['termostat']]['sp'] ?? [],
         'varme_pct' => $serie[$r['termostat']]['varme_pct'] ?? null,
+        'afv' => $r['rum'] !== null && $r['setpunkt'] !== null ? round((float)$r['rum'] - (float)$r['setpunkt'], 1) : null,
     ], $rum)];
 ?>
   <section class="card gulvvarme">
@@ -675,6 +676,9 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <div class="chart"><canvas id="gulv-temp"></canvas></div>
       <h3>Andel af tiden med varme til – seneste <?= h(mb_strtolower($pNavn)) ?></h3>
       <div class="chart"><canvas id="gulv-varme"></canvas></div>
+      <h3>Afvigelse fra setpunkt lige nu (PV − SP)</h3>
+      <div class="chart"><canvas id="gulv-afv"></canvas></div>
+      <?php $gData['gul'] = $gGul; $gData['roed'] = $gRoed; ?>
       <script type="application/json" id="gulv-data"><?= json_encode($gData, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script>
     <?php endif; ?>
   </section>
