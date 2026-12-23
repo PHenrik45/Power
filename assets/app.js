@@ -207,6 +207,81 @@
     render();
   }
 
+  // --- Flyt nøgletalsfliserne på Nøgletal-siden (mus: hele flisen; touch/pen: grebet ⠿) ---
+  (function initTileSort() {
+    var grid = document.querySelector('.tiles.kf-sorter');
+    if (!grid) return;
+    var fuld = [];
+    try { fuld = JSON.parse(grid.dataset.kfsel || '[]'); } catch (e) {}
+    var traek = null, undertryk = false;
+    function fliser() { return Array.prototype.slice.call(grid.querySelectorAll('.tile[data-sort]')); }
+
+    grid.addEventListener('pointerdown', function (e) {
+      var t = e.target.closest('.tile[data-sort]');
+      if (!t || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      var greb = !!e.target.closest('.tile-greb');
+      if (e.pointerType !== 'mouse' && !greb) return;   // touch uden for grebet: rul/klik som normalt
+      if (greb) e.preventDefault();
+      traek = { t: t, id: e.pointerId, x: e.clientX, y: e.clientY, aktiv: false,
+        foer: fliser().map(function (f) { return f.dataset.sort; }).join() };
+      if (greb) start();
+    });
+    function start() {
+      traek.aktiv = true;
+      traek.t.classList.add('traekkes');
+      grid.classList.add('traek-aktiv');
+      try { traek.t.setPointerCapture(traek.id); } catch (err) {}
+    }
+    grid.addEventListener('pointermove', function (e) {
+      if (!traek || e.pointerId !== traek.id) return;
+      if (!traek.aktiv) {
+        if (Math.abs(e.clientX - traek.x) + Math.abs(e.clientY - traek.y) < 8) return;   // et klik er ikke et træk
+        start();
+      }
+      e.preventDefault();
+      var maal = null, efter = false;
+      fliser().some(function (f) {
+        if (f === traek.t) return false;
+        var r = f.getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+          maal = f; efter = e.clientX > r.left + r.width / 2; return true;
+        }
+        return false;
+      });
+      if (maal) grid.insertBefore(traek.t, efter ? maal.nextSibling : maal);
+      if (e.clientY < 60) window.scrollBy(0, -12);
+      else if (e.clientY > window.innerHeight - 60) window.scrollBy(0, 12);
+    });
+    function slip(e) {
+      if (!traek || e.pointerId !== traek.id) return;
+      var t = traek;
+      traek = null;
+      if (!t.aktiv) return;
+      t.t.classList.remove('traekkes');
+      grid.classList.remove('traek-aktiv');
+      undertryk = true;
+      setTimeout(function () { undertryk = false; }, 50);
+      var ny = fliser().map(function (f) { return f.dataset.sort; });
+      if (ny.join() === t.foer) return;
+      // Fliser uden data vises ikke, men beholder deres plads i det gemte valg
+      var synlig = {}, i = 0;
+      ny.forEach(function (k) { synlig[k] = true; });
+      var gem = fuld.map(function (k) { return synlig[k] ? ny[i++] : k; });
+      while (i < ny.length) gem.push(ny[i++]);
+      fuld = gem;
+      fetch('api.php?mode=settings', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ noegletal: gem }),
+      }).then(function (r) { if (!r.ok) throw new Error(r.status); })
+        .catch(function () { alert('Rækkefølgen kunne ikke gemmes – prøv igen.'); });
+    }
+    grid.addEventListener('pointerup', slip);
+    grid.addEventListener('pointercancel', slip);
+    // Et træk med musen må ikke også åbne grafen
+    grid.addEventListener('click', function (e) { if (undertryk) { e.stopPropagation(); e.preventDefault(); } }, true);
+  })();
+
   if (typeof Chart === 'undefined') return;
 
   var palette = ['#2a78d6', '#e8743b', '#1ea672', '#a05fd1', '#d64545', '#c9a227', '#3fb6c6', '#7a7f87'];
