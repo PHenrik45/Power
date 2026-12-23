@@ -1146,9 +1146,11 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <h2>Nøgletal - tryk på tallet for at se grafen</h2>
       <?php if (!offentlig()): ?><a class="hint" href="?side=alle#noegletal">Vælg nøgletal</a><?php endif; ?>
     </div>
-    <div class="tiles">
+    <?php $kanSortere = !offentlig() && Nummer::egen() !== null; ?>
+    <div class="tiles<?= $kanSortere ? ' kf-sorter' : '' ?>"<?= $kanSortere ? ' data-kfsel="' . h(json_encode(array_values(keyfig_selection($points)))) . '"' : '' ?>>
       <?php foreach ($tiles as $t): ?>
-      <div class="tile<?= $t['chart'] ? ' clickable' : '' ?>"<?= $t['chart'] ? ' role="button" tabindex="0" aria-expanded="false" data-key="' . h($t['key']) . '" data-chart="' . h($t['chart']) . '"' : '' ?> title="<?= h(trim(($t['title'] ? $t['title'] . ' · ' : '') . ($t['chart'] ? 'Klik for graf' : ''), ' ·')) ?>">
+      <div class="tile<?= $t['chart'] ? ' clickable' : '' ?>" data-sort="<?= h($t['key']) ?>"<?= $t['chart'] ? ' role="button" tabindex="0" aria-expanded="false" data-key="' . h($t['key']) . '" data-chart="' . h($t['chart']) . '"' : '' ?> title="<?= h(trim(($t['title'] ? $t['title'] . ' · ' : '') . ($t['chart'] ? 'Klik for graf' : ''), ' ·')) ?>">
+        <?php if ($kanSortere): ?><span class="kf-greb tile-greb" title="Træk for at flytte" aria-hidden="true">⠿</span><?php endif; ?>
         <div class="label"><?= h($t['label']) ?></div>
         <div class="value"><?= h($t['value']) ?></div>
         <?php if ($t['sub'] !== ''): ?><div class="sub"><?= h($t['sub']) ?></div><?php endif; ?>

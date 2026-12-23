@@ -302,3 +302,11 @@ a.valg.on { background: var(--accent); border-color: var(--accent); color: #fff;
 .kf-greb:hover { background: var(--grid); }
 .kf-list.traek-aktiv li[data-key], .kf-list.traek-aktiv .kf-greb { cursor: grabbing; }
 .kf-list li.traekkes { opacity: .85; outline: 2px solid var(--accent); background: var(--card); box-shadow: 0 4px 14px rgba(0,0,0,.15); }
+
+/* Nøgletal-siden: flyt fliserne */
+.kf-sorter .tile { position: relative; }
+.tile-greb { position: absolute; top: 2px; right: 2px; width: 30px; height: 30px; font-size: 16px; opacity: .55; }
+.kf-sorter .tile .label { padding-right: 26px; }
+.kf-sorter.traek-aktiv .tile, .kf-sorter.traek-aktiv .tile-greb { cursor: grabbing; }
+.kf-sorter .tile.traekkes { outline: 2px solid var(--accent); box-shadow: 0 4px 14px rgba(0,0,0,.15); opacity: .9; z-index: 1; }
+.kf-sorter.traek-aktiv { user-select: none; -webkit-user-select: none; }
