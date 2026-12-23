@@ -97,6 +97,54 @@ final class Gulvvarme
         return Nummer::egen() !== null && Nummer::get() === Nummer::egen();
     }
 
+    /**
+     * Sammenhæng mellem udgang på Uponor-styringen og fordelerrørets nummer, fx 1a → 5.
+     * Gemmes i Meta ('gulv_udgange') for husstanden: [['udgang', 'fordeler', 'note'], ...].
+     */
+    public static function udgange(): array
+    {
+        if (!self::maaSes()) {
+            return [];
+        }
+        $v = json_decode((string)meta_get('gulv_udgange'), true);
+        return is_array($v) ? $v : [];
+    }
+
+    /** Gemmer listen for brugerens eget nummer. Tomme rækker fjernes; sorteres efter udgang. */
+    public static function gemUdgange(array $raekker): int
+    {
+        $ud = [];
+        foreach (array_slice($raekker, 0, 60) as $r) {
+            $rens = fn($k) => mb_substr(trim(preg_replace('/\s+/u', ' ', (string)($r[$k] ?? ''))), 0, 40);
+            $row = ['udgang' => $rens('udgang'), 'fordeler' => $rens('fordeler'), 'note' => $rens('note')];
+            if ($row['udgang'] !== '' || $row['fordeler'] !== '') {
+                $ud[] = $row;
+            }
+        }
+        usort($ud, fn($a, $b) => strnatcasecmp($a['udgang'], $b['udgang']));
+        $egen = Nummer::egen();
+        if ($egen === null) {
+            throw new LogicException('Intet eget nummer');
+        }
+        meta_set('gulv_udgange', json_encode($ud, JSON_UNESCAPED_UNICODE), $egen);
+        return count($ud);
+    }
+
+    /** Fordelerrør for en termostat, hvis navnet slutter på "udgang N" (matcher N, Na, Nb …). */
+    public static function fordelerFor(string $navn, array $udgange): array
+    {
+        if (!preg_match('/udgang\s+(\d+)\s*$/iu', $navn, $m)) {
+            return [];
+        }
+        $ud = [];
+        foreach ($udgange as $r) {
+            if (preg_match('/^' . $m[1] . '\s*[a-z]?$/iu', (string)$r['udgang']) && $r['fordeler'] !== '') {
+                $ud[] = $r['fordeler'];
+            }
+        }
+        return $ud;
+    }
+
     /** Er der gulvvarmedata, som må ses (til menupunktet)? */
     public static function harData(): bool
     {
