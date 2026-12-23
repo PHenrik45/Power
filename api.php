@@ -24,6 +24,11 @@ if (($spaerret = data_spaerret()) !== null) {
     exit;
 }
 
+// Brugerens egne tal til sammenligning på fliserne, når en anden husstand vises
+if (($_GET['egen'] ?? '') === '1' && Nummer::egen() !== null) {
+    Nummer::set(Nummer::egen());
+}
+
 // Gem valg af nøgletal (fra siden "Alle parametre")
 if (($_GET['mode'] ?? '') === 'settings') {
     require __DIR__ . '/lib/Elpris.php';

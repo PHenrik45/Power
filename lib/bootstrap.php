@@ -52,6 +52,52 @@ function viser_anden(): bool
     return Nummer::get() !== null && Nummer::get() !== Nummer::egen();
 }
 
+/** Kør $fn med et andet data-nummer (fx brugerens eget) og stil det tilbage bagefter. */
+function med_nummer(int $nr, callable $fn)
+{
+    $gammel = Nummer::get();
+    Nummer::set($nr);
+    try {
+        return $fn();
+    } finally {
+        Nummer::set($gammel);
+    }
+}
+
+/** Vises en anden husstand, så fliserne også skal vise brugerens egne tal? */
+function sammenlign_egen(): bool
+{
+    return viser_anden() && Nummer::egen() !== null;
+}
+
+/** Brugerens egne parametre (kun når en anden husstand vises). */
+function egne_points(): array
+{
+    static $p = null;
+    // Afhænger ikke af det aktuelle data-nummer, så den også virker inde i med_nummer()
+    $egen = Nummer::egen();
+    return $p ??= $egen !== null ? med_nummer($egen, 'load_points') : [];
+}
+
+/** "Min" – i delt visning navnet på husstanden, der har delt linket. */
+function min_etiket(): string
+{
+    if (!delt()) {
+        return 'Min';
+    }
+    $b = function_exists('husstand_beskrivelser') ? husstand_beskrivelser() : [];
+    return $b[Nummer::egen()] ?? 'Husstand nr. ' . Nummer::egen();
+}
+
+/** Linje med brugerens egen værdi på en flise; tom, når brugerens egen husstand vises. */
+function min_linje(?string $v): string
+{
+    if (!sammenlign_egen() || $v === null) {
+        return '';
+    }
+    return '<div class="sub mine">' . h(min_etiket()) . ': ' . h($v) . '</div>';
+}
+
 /** Det aktive nummer til databasekald. Kaster en fejl, hvis intet nummer er valgt. */
 function nummer(): int
 {

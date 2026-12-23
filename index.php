@@ -554,6 +554,22 @@ if (del_noegle() !== null) { ob_start('del_links'); }
         $nuNiveau = 'ok'; $nuTekst = 'Normal varmedrift.';
     }
     $ikon = ['ok' => '✓', 'gul' => '⚠', 'roed' => '!', 'ukendt' => 'i'];
+    // Brugerens egne tal til sammenligning, når en anden husstand vises
+    $vkMin = [];
+    if (sammenlign_egen()) {
+        $vkMin = med_nummer(Nummer::egen(), function () use ($f) {
+            $p = egne_points();
+            $v = heating_circuit_ids($p);
+            $num = fn(?int $id) => $id !== null && isset($p[$id]) && $p[$id]['value'] !== null ? (float)$p[$id]['value'] : null;
+            $vl = fn(?int $id) => $id !== null && isset($p[$id]) ? point_display($p[$id]) : '–';
+            $ff = $v['flow'] !== null && isset($p[$v['flow']]) && $p[$v['flow']]['unit'] === 'l/h' ? 1 / 60 : 1.0;
+            $fl = $num($v['flow']) !== null ? $num($v['flow']) * $ff : null;
+            $d = $num($v['bt12']) !== null && $num($v['bt3']) !== null ? $num($v['bt12']) - $num($v['bt3']) : null;
+            return ['gp1' => $vl($v['gp1']), 'flow' => $f($fl, 1, 'l/min'), 'bt12' => $vl($v['bt12']), 'bt3' => $vl($v['bt3']),
+                'diff' => $f($d, 1, '°C'), 'kw' => $f(kreds_effekt($fl, $d), 1, 'kW'), 'dm' => $vl($v['dm']), 'hz' => $vl($v['hz'])];
+        });
+    }
+    $vm = fn(string $k) => min_linje($vkMin[$k] ?? null);
     $vkJson = ['dage' => $vkDage, 'ref' => $ref];
 ?>
   <div class="ranges" role="group" aria-label="Periode">
@@ -570,14 +586,14 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     <div class="vk-status vk-<?= $vurd['niveau'] ?>"><span class="vk-ikon"><?= $ikon[$vurd['niveau']] ?></span><div><strong>Udvikling over dage</strong><br><?= h($vurd['tekst']) ?></div></div>
 
     <div class="tiles">
-      <div class="tile" title="<?= h($nm($vk['gp1'])) ?>"><div class="label">GP1 hastighed</div><div class="value"><?= h($val($vk['gp1'])) ?></div><div class="sub">reguleres automatisk</div></div>
-      <div class="tile" title="<?= h($nm($vk['flow'])) ?>"><div class="label">Flow (BF1)</div><div class="value"><?= h($f($flowNu, 1, 'l/min')) ?></div><div class="sub"><?= $prNu !== null ? h($f($prNu, 1)) . ' l/min pr. 10 % GP1' . ($ref !== null ? ' · normalt ' . h($f($ref, 1)) : '') : '&nbsp;' ?></div></div>
-      <div class="tile" title="<?= h($nm($vk['bt12'])) ?>"><div class="label">Fremløb (BT12)</div><div class="value"><?= h($val($vk['bt12'])) ?></div></div>
-      <div class="tile" title="<?= h($nm($vk['bt3'])) ?>"><div class="label">Retur (BT3)</div><div class="value"><?= h($val($vk['bt3'])) ?></div><div class="sub">vandet tilbage fra varmesystemet</div></div>
-      <div class="tile"><div class="label">BT12 − BT3</div><div class="value"><?= h($f($diff, 1, '°C')) ?></div><div class="sub">forskel fremløb/retur</div></div>
-      <div class="tile"><div class="label">Varmeeffekt (beregnet)</div><div class="value"><?= h($f($kwNu, 1, 'kW')) ?></div><div class="sub">flow × temperaturforskel</div></div>
-      <div class="tile" title="<?= h($nm($vk['dm'])) ?>"><div class="label">Gradminutter</div><div class="value"><?= h($val($vk['dm'])) ?></div><div class="sub">negativ = varmeunderskud</div></div>
-      <div class="tile" title="<?= h($nm($vk['hz'])) ?>"><div class="label">Kompressor</div><div class="value"><?= h($val($vk['hz'])) ?></div><div class="sub"><?= $vk['prio'] !== null ? 'drift: ' . h(mb_strtolower($val($vk['prio']))) : '&nbsp;' ?></div></div>
+      <div class="tile" title="<?= h($nm($vk['gp1'])) ?>"><div class="label">GP1 hastighed</div><div class="value"><?= h($val($vk['gp1'])) ?></div><div class="sub">reguleres automatisk</div><?= $vm('gp1') ?></div>
+      <div class="tile" title="<?= h($nm($vk['flow'])) ?>"><div class="label">Flow (BF1)</div><div class="value"><?= h($f($flowNu, 1, 'l/min')) ?></div><div class="sub"><?= $prNu !== null ? h($f($prNu, 1)) . ' l/min pr. 10 % GP1' . ($ref !== null ? ' · normalt ' . h($f($ref, 1)) : '') : '&nbsp;' ?></div><?= $vm('flow') ?></div>
+      <div class="tile" title="<?= h($nm($vk['bt12'])) ?>"><div class="label">Fremløb (BT12)</div><div class="value"><?= h($val($vk['bt12'])) ?></div><?= $vm('bt12') ?></div>
+      <div class="tile" title="<?= h($nm($vk['bt3'])) ?>"><div class="label">Retur (BT3)</div><div class="value"><?= h($val($vk['bt3'])) ?></div><div class="sub">vandet tilbage fra varmesystemet</div><?= $vm('bt3') ?></div>
+      <div class="tile"><div class="label">BT12 − BT3</div><div class="value"><?= h($f($diff, 1, '°C')) ?></div><div class="sub">forskel fremløb/retur</div><?= $vm('diff') ?></div>
+      <div class="tile"><div class="label">Varmeeffekt (beregnet)</div><div class="value"><?= h($f($kwNu, 1, 'kW')) ?></div><div class="sub">flow × temperaturforskel</div><?= $vm('kw') ?></div>
+      <div class="tile" title="<?= h($nm($vk['dm'])) ?>"><div class="label">Gradminutter</div><div class="value"><?= h($val($vk['dm'])) ?></div><div class="sub">negativ = varmeunderskud</div><?= $vm('dm') ?></div>
+      <div class="tile" title="<?= h($nm($vk['hz'])) ?>"><div class="label">Kompressor</div><div class="value"><?= h($val($vk['hz'])) ?></div><div class="sub"><?= $vk['prio'] !== null ? 'drift: ' . h(mb_strtolower($val($vk['prio']))) : '&nbsp;' ?></div><?= $vm('hz') ?></div>
     </div>
 
     <h3>Pumpehastighed og flow</h3>
@@ -884,6 +900,25 @@ if (del_noegle() !== null) { ob_start('del_links'); }
         }
     }
     $f = fn(?float $v, int $d = 1) => $v === null ? '–' : number_format($v, $d, ',', '.');
+    // Brugerens egne tal for samme dag, når en anden husstand vises
+    $hMin = [];
+    if (sammenlign_egen()) {
+        $hMin = med_nummer(Nummer::egen(), function () use ($hFrom, $hTo, $dato, $f) {
+            $dg = history_days(egne_points(), $hFrom, $hTo);
+            $d = $dg[$dato] ?? null;
+            $rows = array_map(fn($x) => $dg[$x], history_compare($dg, $dato)['dage']);
+            $v = array_filter(array_column($rows, 'forbrug'), fn($x) => $x !== null);
+            $cu = $v ? array_sum($v) / count($v) : null;
+            $fs = $d && $d['forbrug'] !== null && $cu ? ($d['forbrug'] - $cu) / $cu * 100 : null;
+            return [
+                'forbrug' => $f($d['forbrug'] ?? null, 2) . ' kWh', 'gns' => $f($cu, 2) . ' kWh',
+                'forskel' => $fs === null ? '–' : ($fs > 0 ? '+' : '') . $f($fs, 0) . ' %',
+                'ude' => $f($d['ude'] ?? null) . ' °C', 'produktion' => $f($d['produktion'] ?? null, 2) . ' kWh',
+                'cop' => $f($d['cop'] ?? null, 2), 'kr' => $f($d['kr'] ?? null, 2) . ' kr',
+            ];
+        });
+    }
+    $hm = fn(string $k) => min_linje($hMin[$k] ?? null);
     $forste = array_key_first(array_filter($dage, fn($r) => $r['forbrug'] !== null || $r['ude'] !== null));
     $forrige = date('Y-m-d', strtotime('-1 day', $t0));
     $naeste = date('Y-m-d', strtotime('+1 day', $t0));
@@ -918,14 +953,14 @@ if (del_noegle() !== null) { ob_start('del_links'); }
         <p class="hint warn">Der mangler data for en del af dagen (forbrug for <?= (int)$dag['timer'] ?> af 24 timer, udetemperatur for <?= (int)$dag['ude_n'] ?>).</p>
       <?php endif; ?>
       <div class="tiles">
-        <div class="tile"><div class="label">Energiforbrug</div><div class="value"><?= $f($dag['forbrug'], 2) ?> kWh</div></div>
-        <div class="tile"><div class="label">Gns. for <?= count($cmpRows) ?> sammenlignelige dage</div><div class="value"><?= $f($cmpUse, 2) ?> kWh</div></div>
-        <div class="tile"><div class="label">Forskel</div><div class="value <?= $forskel === null ? '' : ($forskel > 0 ? 'op' : 'ned') ?>"><?= $forskel === null ? '–' : ($forskel > 0 ? '+' : '') . $f($forskel, 0) . ' %' ?></div></div>
-        <div class="tile"><div class="label">Udetemperatur (gns.)</div><div class="value"><?= $f($dag['ude']) ?> °C</div></div>
-        <div class="tile"><div class="label">Energiproduktion</div><div class="value"><?= $f($dag['produktion'], 2) ?> kWh</div></div>
-        <div class="tile"><div class="label">COP</div><div class="value"><?= $f($dag['cop'], 2) ?></div></div>
+        <div class="tile"><div class="label">Energiforbrug</div><div class="value"><?= $f($dag['forbrug'], 2) ?> kWh</div><?= $hm('forbrug') ?></div>
+        <div class="tile"><div class="label">Gns. for <?= count($cmpRows) ?> sammenlignelige dage</div><div class="value"><?= $f($cmpUse, 2) ?> kWh</div><?= $hm('gns') ?></div>
+        <div class="tile"><div class="label">Forskel</div><div class="value <?= $forskel === null ? '' : ($forskel > 0 ? 'op' : 'ned') ?>"><?= $forskel === null ? '–' : ($forskel > 0 ? '+' : '') . $f($forskel, 0) . ' %' ?></div><?= $hm('forskel') ?></div>
+        <div class="tile"><div class="label">Udetemperatur (gns.)</div><div class="value"><?= $f($dag['ude']) ?> °C</div><?= $hm('ude') ?></div>
+        <div class="tile"><div class="label">Energiproduktion</div><div class="value"><?= $f($dag['produktion'], 2) ?> kWh</div><?= $hm('produktion') ?></div>
+        <div class="tile"><div class="label">COP</div><div class="value"><?= $f($dag['cop'], 2) ?></div><?= $hm('cop') ?></div>
         <?php if ($dag['kr'] !== null): ?>
-        <div class="tile"><div class="label">Pris for el</div><div class="value"><?= $f($dag['kr'], 2) ?> kr</div></div>
+        <div class="tile"><div class="label">Pris for el</div><div class="value"><?= $f($dag['kr'], 2) ?> kr</div><?= $hm('kr') ?></div>
         <?php endif; ?>
       </div>
 
@@ -995,9 +1030,9 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <div class="tile"><div class="label">Billigste kommende time</div>
         <div class="value"><?= h(date('H', $billigst)) ?>–<?= h(date('H', $billigst + 3600)) ?> · <?= $kr((float)$priser[$billigst]['total']) ?> kr</div></div>
       <?php endif; ?>
-      <div class="tile"><div class="label">Forbrug i dag</div><div class="value" id="sum-today-kwh">–</div></div>
-      <div class="tile"><div class="label">Pris i dag</div><div class="value" id="sum-today-kr">–</div></div>
-      <div class="tile"><div class="label">Pris denne måned</div><div class="value" id="sum-month-kr">–</div></div>
+      <div class="tile"><div class="label">Forbrug i dag</div><div class="value" id="sum-today-kwh">–</div><?php if (sammenlign_egen()): ?><div class="sub mine" id="sum-today-kwh-min" data-etiket="<?= h(min_etiket()) ?>"><?= h(min_etiket()) ?>: –</div><?php endif; ?></div>
+      <div class="tile"><div class="label">Pris i dag</div><div class="value" id="sum-today-kr">–</div><?php if (sammenlign_egen()): ?><div class="sub mine" id="sum-today-kr-min" data-etiket="<?= h(min_etiket()) ?>"><?= h(min_etiket()) ?>: –</div><?php endif; ?></div>
+      <div class="tile"><div class="label">Pris denne måned</div><div class="value" id="sum-month-kr">–</div><?php if (sammenlign_egen()): ?><div class="sub mine" id="sum-month-kr-min" data-etiket="<?= h(min_etiket()) ?>"><?= h(min_etiket()) ?>: –</div><?php endif; ?></div>
     </div>
     <?php if ($nu): ?>
     <p class="hint">
@@ -1146,7 +1181,13 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <h2>Nøgletal - tryk på tallet for at se grafen</h2>
       <?php if (!offentlig()): ?><a class="hint" href="?side=alle#noegletal">Vælg nøgletal</a><?php endif; ?>
     </div>
-    <?php $kanSortere = !offentlig() && Nummer::egen() !== null; ?>
+    <?php $kanSortere = !offentlig() && Nummer::egen() !== null;
+      $egneT = [];
+      if (sammenlign_egen()) {
+          try {
+              $egneT = array_column(med_nummer(Nummer::egen(), fn() => keyfig_tiles(egne_points(), keyfig_selection(egne_points()))), 'value', 'key');
+          } catch (Throwable $e) { error_log('egne nøgletal: ' . $e->getMessage()); }
+      } ?>
     <div class="tiles<?= $kanSortere ? ' kf-sorter' : '' ?>"<?= $kanSortere ? ' data-kfsel="' . h(json_encode(array_values(keyfig_selection($points)))) . '"' : '' ?>>
       <?php foreach ($tiles as $t): ?>
       <div class="tile<?= $t['chart'] ? ' clickable' : '' ?>" data-sort="<?= h($t['key']) ?>"<?= $t['chart'] ? ' role="button" tabindex="0" aria-expanded="false" data-key="' . h($t['key']) . '" data-chart="' . h($t['chart']) . '"' : '' ?> title="<?= h(trim(($t['title'] ? $t['title'] . ' · ' : '') . ($t['chart'] ? 'Klik for graf' : ''), ' ·')) ?>">
@@ -1154,6 +1195,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
         <div class="label"><?= h($t['label']) ?></div>
         <div class="value"><?= h($t['value']) ?></div>
         <?php if ($t['sub'] !== ''): ?><div class="sub"><?= h($t['sub']) ?></div><?php endif; ?>
+        <?= min_linje($egneT[$t['key']] ?? '–') ?>
       </div>
       <?php endforeach; ?>
     </div>
@@ -1244,6 +1286,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
         <div class="tile<?= $tg ? ' toggle' : '' ?>" title="Id <?= (int)$id ?><?= $tg ? ' · tryk for at vise/skjule kurven' : '' ?>"<?= $tg ? ' data-pid="' . (int)$id . '" role="button" tabindex="0" aria-pressed="false"' : '' ?>>
           <div class="label"><?= h($p['name']) ?></div>
           <div class="value"><?= h(point_display($p)) ?></div>
+          <?= min_linje(isset(egne_points()[$id]) ? point_display(egne_points()[$id]) : '–') ?>
         </div>
       <?php endforeach; ?>
     </div>

@@ -606,6 +606,17 @@
     fetch('api.php?mode=cost&gran=day&offset=0').then(function (r) { return r.json(); }).then(function (j) {
       tile('sum-month-kr', n(j.sum.kr) + ' kr');
     });
+    // Egne tal til sammenligning, når en anden husstand vises
+    function mine(id, text) { var el = document.getElementById(id + '-min'); if (el) el.textContent = el.dataset.etiket + ': ' + text; }
+    if (document.getElementById('sum-today-kwh-min')) {
+      fetch('api.php?mode=cost&gran=hour&offset=0&egen=1').then(function (r) { return r.json(); }).then(function (j) {
+        mine('sum-today-kwh', n(j.sum.kwh) + ' kWh');
+        mine('sum-today-kr', n(j.sum.kr) + ' kr');
+      });
+      fetch('api.php?mode=cost&gran=day&offset=0&egen=1').then(function (r) { return r.json(); }).then(function (j) {
+        mine('sum-month-kr', n(j.sum.kr) + ' kr');
+      });
+    }
 
     load();
     setTimeout(function () { location.reload(); }, 15 * 60 * 1000);
