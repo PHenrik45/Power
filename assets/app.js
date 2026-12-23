@@ -101,6 +101,13 @@
       list.innerHTML = '';
       sel.forEach(function (key, i) {
         var li = document.createElement('li');
+        li.dataset.key = key;
+        var greb = document.createElement('span');
+        greb.className = 'kf-greb';
+        greb.textContent = '⠿';
+        greb.title = 'Træk for at flytte';
+        greb.setAttribute('aria-hidden', 'true');
+        li.appendChild(greb);
         var name = document.createElement('span');
         name.className = 'name';
         name.textContent = data.labels[key] || key;
@@ -143,6 +150,51 @@
       });
       if (onChange) onChange();
     }
+
+    // Træk-og-slip af rækkefølgen (mus, pen og finger via pointer-hændelser)
+    var traek = null;
+    list.addEventListener('pointerdown', function (e) {
+      var li = e.target.closest('li[data-key]');
+      if (!li || e.target.closest('button') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      // På touch skal man tage fat i grebet, så siden stadig kan rulles på resten af rækken
+      if (e.pointerType !== 'mouse' && !e.target.closest('.kf-greb')) return;
+      e.preventDefault();
+      traek = { li: li, id: e.pointerId, flyttet: false };
+      li.classList.add('traekkes');
+      list.classList.add('traek-aktiv');
+      try { li.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    list.addEventListener('pointermove', function (e) {
+      if (!traek || e.pointerId !== traek.id) return;
+      e.preventDefault();
+      var under = null;
+      Array.prototype.some.call(list.querySelectorAll('li[data-key]'), function (l) {
+        if (l === traek.li) return false;
+        var r = l.getBoundingClientRect();
+        if (e.clientY < r.top + r.height / 2) { under = l; return true; }
+        return false;
+      });
+      var foer = traek.li.nextSibling;
+      if (under) { if (under !== traek.li.nextSibling) list.insertBefore(traek.li, under); }
+      else if (list.lastChild !== traek.li) list.appendChild(traek.li);
+      if (traek.li.nextSibling !== foer) traek.flyttet = true;
+      // Rul siden, når fingeren nærmer sig kanten
+      if (e.clientY < 60) window.scrollBy(0, -12);
+      else if (e.clientY > window.innerHeight - 60) window.scrollBy(0, 12);
+    });
+    function slip(e) {
+      if (!traek || e.pointerId !== traek.id) return;
+      traek.li.classList.remove('traekkes');
+      list.classList.remove('traek-aktiv');
+      var flyttet = traek.flyttet;
+      traek = null;
+      if (flyttet) {
+        sel = Array.prototype.map.call(list.querySelectorAll('li[data-key]'), function (l) { return l.dataset.key; });
+        changed();
+      }
+    }
+    list.addEventListener('pointerup', slip);
+    list.addEventListener('pointercancel', slip);
 
     document.querySelectorAll('.kf-toggle').forEach(function (btn) {
       btn.addEventListener('click', function () { toggle(btn.dataset.key); });
