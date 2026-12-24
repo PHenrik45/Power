@@ -6,7 +6,8 @@ if (realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === __FILE__) { http_r
 /**
  * CSV-udtræk time for time til analyse (fx af en AI): api.php?mode=csv&dage=30.
  * Én række pr. husstand og time med de vigtigste målinger. Med et delingslink (&del=…) kan
- * udtrækket hentes uden login. Gulvvarme er privat og er ikke med.
+ * udtrækket hentes uden login. Rumtemperaturer fra gulvvarmen (Uponor) kommer kun med for den
+ * husstand, hvis gulvvarme brugeren må se (egen husstand / husstandens eget delingslink).
  */
 final class Eksport
 {
@@ -35,6 +36,14 @@ final class Eksport
         'udsugning_bt20_c'       => 'Udsugningsluft BT20, gns. °C',
         'afkast_bt21_c'          => 'Afkastluft BT21, gns. °C',
         'luftflow_m3h'           => 'Luftflow, gns. m³/h',
+        'rum_bt50_c'             => 'Rumføler BT50 på varmepumpen, gns. °C',
+    ];
+
+    /** Kolonner pr. rum fra gulvvarmen (navnet afhænger af rummet). */
+    public const RUM_KOLONNER = [
+        'rum_<rum>_c'         => 'Rumtemperatur fra gulvvarmens termostat, gns. °C (kun egen husstand)',
+        'rum_<rum>_sp_c'      => 'Setpunkt for rummet, gns. °C',
+        'rum_<rum>_varme_pct' => 'Andel af timen med varme til i rummet, %',
     ];
 
     /** Parametre der hentes som timegennemsnit: kolonne => id. */
@@ -58,6 +67,7 @@ final class Eksport
             'udsugning_bt20_c'    => $p('/\bBT20\b/u', ['°C']),
             'afkast_bt21_c'       => $p('/\bBT21\b/u', ['°C']),
             'luftflow_m3h'        => $p('/luftflow|air ?flow/iu', ['m³/h', 'm3/h']),
+            'rum_bt50_c'          => $p('/\bBT50\b/u', ['°C']),
         ];
     }
 
@@ -191,6 +201,13 @@ final class Eksport
                 unset($r);
             }
 
+            // rumtemperaturer fra gulvvarmen – privat, så kun når husstandens gulvvarme må ses
+            foreach (self::rum($nr, $fra, $til) as $h => $rum) {
+                if (isset($timer[$h])) {
+                    $timer[$h] += $rum;
+                }
+            }
+
             foreach ($timer as &$r) {
                 $r['cop'] = $r['el_kwh'] !== null && $r['varme_kwh'] !== null && $r['el_kwh'] >= 0.05
                     ? round($r['varme_kwh'] / $r['el_kwh'], 2) : null;
@@ -203,20 +220,73 @@ final class Eksport
         }
     }
 
+    /** Kolonnenavn ud fra rummets navn: "Stue udgang 2" → "stue". */
+    private static function rumSlug(string $navn): string
+    {
+        $n = preg_replace('/\s+udgang\s+\d+\s*$/iu', '', trim($navn));
+        $n = strtr(mb_strtolower($n), ['æ' => 'ae', 'ø' => 'oe', 'å' => 'aa', 'ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'é' => 'e']);
+        $n = trim((string)preg_replace('/[^a-z0-9]+/', '_', $n), '_');
+        return $n !== '' ? $n : 'rum';
+    }
+
+    /** Timegennemsnit pr. rum fra gulvvarmetabellen: [time => [kolonne => værdi]]. Tom, hvis den ikke må ses. */
+    private static function rum(int $nr, int $fra, int $til): array
+    {
+        if (!class_exists('Gulvvarme') || !Gulvvarme::maaSes() || !Gulvvarme::tabelFindes()) {
+            return [];
+        }
+        // seneste navn pr. termostat; ens navne får termostat-id'et med, så kolonnerne er entydige
+        $st = db()->prepare('SELECT g.termostat, g.navn FROM ' . t('Gulvvarme') . ' g
+            JOIN (SELECT termostat, MAX(ts) ts FROM ' . t('Gulvvarme') . ' WHERE nummer = ? GROUP BY termostat) m
+              ON m.termostat = g.termostat AND m.ts = g.ts WHERE g.nummer = ? ORDER BY LENGTH(g.termostat), g.termostat');
+        $st->execute([$nr, $nr]);
+        $slug = [];
+        foreach ($st as $r) {
+            $s = self::rumSlug((string)$r['navn']);
+            $slug[$r['termostat']] = in_array($s, $slug, true) ? $s . '_' . strtolower((string)$r['termostat']) : $s;
+        }
+        if (!$slug) {
+            return [];
+        }
+        $st = db()->prepare('SELECT termostat, FLOOR(ts / 3600) * 3600 AS h, AVG(rum) rum, AVG(setpunkt) sp, AVG(varme) varme
+            FROM ' . t('Gulvvarme') . ' WHERE nummer = ? AND ts >= ? AND ts < ? GROUP BY termostat, h');
+        $st->execute([$nr, $fra, $til]);
+        $ud = [];
+        foreach ($st as $r) {
+            $k = 'rum_' . ($slug[$r['termostat']] ?? self::rumSlug((string)$r['termostat']));
+            $h = (int)$r['h'];
+            $ud[$h][$k . '_c'] = $r['rum'] === null ? null : round((float)$r['rum'], 2);
+            $ud[$h][$k . '_sp_c'] = $r['sp'] === null ? null : round((float)$r['sp'], 1);
+            $ud[$h][$k . '_varme_pct'] = $r['varme'] === null ? null : round((float)$r['varme'] * 100, 0);
+        }
+        return $ud;
+    }
+
     /** Skriver CSV (komma, punktum som decimaltegn, UTF-8) for husstandene til output. */
     public static function skriv(array $husstande, int $dage): void
     {
         $til = intdiv(time(), 3600) * 3600 + 3600;
         $fra = strtotime('today', time()) - ($dage - 1) * 86400;
-        $out = fopen('php://output', 'w');
-        fputcsv($out, array_keys(self::KOLONNER), ',', '"', '');
+        // alle rækker først, så rumkolonnerne (som afhænger af husstandens rum) kan komme med i overskriften
+        $alle = [];
+        $kolonner = array_keys(self::KOLONNER);
         foreach ($husstande as $nr => $navn) {
             foreach (self::raekker((int)$nr, $navn, $fra, $til) as $r) {
                 if (count(array_filter(array_slice($r, 2), fn($v) => $v !== null)) === 0) {
                     continue; // time helt uden data
                 }
-                fputcsv($out, array_map(fn($v) => $v === null ? '' : (is_float($v) ? rtrim(rtrim(sprintf('%.3F', $v), '0'), '.') : $v), $r), ',', '"', '');
+                foreach (array_keys($r) as $k) {
+                    if (!in_array($k, $kolonner, true)) {
+                        $kolonner[] = $k;
+                    }
+                }
+                $alle[] = $r;
             }
+        }
+        $out = fopen('php://output', 'w');
+        fputcsv($out, $kolonner, ',', '"', '');
+        foreach ($alle as $r) {
+            fputcsv($out, array_map(fn($k) => ($v = $r[$k] ?? null) === null ? '' : (is_float($v) ? rtrim(rtrim(sprintf('%.3F', $v), '0'), '.') : $v), $kolonner), ',', '"', '');
         }
         fclose($out);
     }

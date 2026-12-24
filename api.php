@@ -75,6 +75,7 @@ if (($_GET['mode'] ?? '') === 'settings') {
 if (($_GET['mode'] ?? '') === 'csv') {
     require __DIR__ . '/lib/Elpris.php';
     require __DIR__ . '/lib/Eksport.php';
+    require_once __DIR__ . '/lib/Gulvvarme.php';
     $dage = max(1, min(90, (int)($_GET['dage'] ?? 30)));
     try {
         $numre = husstand_muligheder() ?: [nummer()];
