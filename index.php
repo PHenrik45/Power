@@ -450,11 +450,11 @@ if (del_noegle() !== null) { ob_start('del_links'); }
 
   <section class="card" id="udtraek">
     <h2>Dataudtræk (CSV)</h2>
-    <p class="hint">Time for time for alle husstande, du kan se – til fx Excel eller en AI. Gulvvarme er ikke med.</p>
+    <p class="hint">Time for time for alle husstande, du kan se – til fx Excel eller en AI. Rumtemperaturer fra gulvvarmen kommer kun med for din egen husstand.</p>
     <p><?php foreach ([7, 30, 90] as $ud): ?><a class="valg" href="api.php?mode=csv&amp;dage=<?= $ud ?>" download>Hent <?= $ud ?> dage</a> <?php endforeach; ?></p>
     <details><summary class="hint">Kolonner</summary>
       <table class="vk-tabel"><tbody>
-      <?php foreach (Eksport::KOLONNER as $k => $b): ?><tr><td><code><?= h($k) ?></code></td><td><?= h($b) ?></td></tr><?php endforeach; ?>
+      <?php foreach (Eksport::KOLONNER + Eksport::RUM_KOLONNER as $k => $b): ?><tr><td><code><?= h($k) ?></code></td><td><?= h($b) ?></td></tr><?php endforeach; ?>
       </tbody></table>
     </details>
   </section>
