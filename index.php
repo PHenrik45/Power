@@ -464,7 +464,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     <h2>myUplink-diagnose: ekstra parametre</h2>
     <p class="hint">Varmekurve, forskydning og min./maks. fremløb er ikke altid med i myUplinks almindelige liste, så de hentes direkte på id
       (<?= h(implode(', ', array_merge(...array_values(PUMPE_INDSTILLINGER)))) ?><?php $eg = array_filter([opt_id('kurve_id'), opt_id('offset_id'), opt_id('min_fremlob_id'), opt_id('max_fremlob_id')]); echo $eg ? ' + dine egne: ' . h(implode(', ', $eg)) : ''; ?>).
-      Her ses hvad myUplink svarede. <em>Testen</em> spørger efter hvert id for sig og derefter efter alle id'er 3400–3899 (uanset navn) ved næste opsamling.</p>
+      Her ses hvad myUplink svarede. <em>Testen</em> spørger efter hvert id for sig ved næste opsamling (brug den sparsomt – myUplink har en grænse for antal kald).</p>
     <form method="post" action="?side=indstillinger#diagnose"><input type="hidden" name="handling" value="kurve_diag"><button type="submit">Test hentning af id'er</button>
       <?= meta_get('kurve_diag_nu', Nummer::egen()) === '1' ? '<span class="hint"> – venter på næste opsamling …</span>' : '' ?></form>
     <?php if ($diag): ?>

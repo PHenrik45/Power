@@ -125,20 +125,9 @@ function collect_one(MyUplink $api, bool $fast, bool $forcePrices): string
         $spoerg = array_values(array_diff(array_unique(array_merge($faste, $husk)), $kendte));
         $erKurve = fn(string $n) => preg_match('/kurve|curve|hældning|slope/iu', $n) && !preg_match('/min|max|køl|cool|forskyd|offset|shift/iu', $n);
         $harKurve = (bool)array_filter($points, fn($p) => $erKurve((string)($p['parameterName'] ?? '')));
-        $sonde = !$harKurve && time() - (int)meta_get('kurve_sonde3') > 7 * 86400;
-        if ($sonde) {
-            meta_set('kurve_sonde3', (string)time());
-            // S-serien bruger andre id'er end F-serien: søg også omkring de id'er, forskydningen har
-            $omkring = range(47000, 47100);
-            foreach ($points as $p) {
-                $n = (string)($p['parameterName'] ?? '');
-                if (preg_match('/forskydning|offset/iu', $n) && !preg_match('/køl|cool|varmtvand|hot water|rum|room|ventil|pris|price/iu', $n)) {
-                    $i = (int)($p['parameterId'] ?? 0);
-                    $omkring = array_merge($omkring, range(max(1, $i - 60), $i + 60));
-                }
-            }
-            $spoerg = array_values(array_diff(array_unique(array_merge($spoerg, $omkring)), $kendte));
-        }
+        // Bred søgning efter kurven er fjernet: myUplink sender ikke kurven for S735 (testet 3400–3899 og 47000–47100),
+        // og mange forespørgsler på én gang udløser myUplinks rate limit.
+        $sonde = false;
         // Id'er, som myUplink har afvist enkeltvis, hviler en uge (ellers koster de kald ved hver kørsel)
         $ukendte = array_filter(json_decode((string)meta_get('kurve_ukendte'), true) ?: [], fn($t) => time() - (int)$t < 7 * 86400);
         $spoerg = array_values(array_diff($spoerg, array_map('intval', array_keys($ukendte))));
@@ -172,17 +161,15 @@ function collect_one(MyUplink $api, bool $fast, bool $forcePrices): string
             if ($diagNu) {
                 foreach (array_values(array_unique(array_merge($faste, $valgt))) as $id) {
                     $hent([$id]);
+                    usleep(400000);   // skån myUplinks rate limit
                 }
                 $hent(array_values(array_unique(array_merge($faste, $valgt))));   // samme id'er i én forespørgsel
-                // bred søgning: alle id'er 3400–3899 (S-seriens område omkring forskydningen 3671), uanset navn
-                foreach (array_chunk(range(3400, 3899), 50) as $bid) {
-                    $hent($bid);
-                }
             } else {
                 foreach (array_chunk($spoerg, 50) as $bid) {   // ikke for mange id'er i én forespørgsel
                     // fejler en samlet forespørgsel (fx pga. ét ukendt id), prøves de vigtige id'er enkeltvis
                     if (!$hent($bid)) {
                         foreach (array_intersect($bid, array_merge($faste, $husk)) as $id) {
+                            usleep(400000);
                             $hent([$id]);
                         }
                     }
