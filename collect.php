@@ -98,6 +98,26 @@ function collect_one(MyUplink $api, bool $fast, bool $forcePrices): string
         $points = $api->points($deviceId, $fastIds);
     } else {
         $points = $api->points($deviceId);
+        // Varmekurve (47007) og forskydning (47011) for klimasystem 1 er ikke altid med i den fulde liste:
+        // spørg efter dem direkte (højst én gang i døgnet, når de mangler)
+        $kendte = array_map(fn($p) => (int)($p['parameterId'] ?? 0), $points);
+        // (når de først er fundet, hentes de ved hver kørsel; ellers forsøges højst én gang i døgnet)
+        if (!array_intersect([47007, 47011], $kendte)
+            && (meta_get('kurve_fundet') === '1' || time() - (int)meta_get('kurve_forsoeg') > 86400)) {
+            meta_set('kurve_forsoeg', (string)time());
+            try {
+                $fundet = false;
+                foreach ($api->points($deviceId, [47007, 47011]) as $p) {
+                    if (!in_array((int)($p['parameterId'] ?? 0), $kendte, true)) {
+                        $points[] = $p;
+                        $fundet = true;
+                    }
+                }
+                meta_set('kurve_fundet', $fundet ? '1' : '0');
+            } catch (Throwable $e) {
+                error_log('collect varmekurve: ' . $e->getMessage());
+            }
+        }
     }
     $last = [];
     $st = $pdo->prepare('SELECT parameter_id, value FROM ' . t('Points') . ' WHERE nummer = ?');

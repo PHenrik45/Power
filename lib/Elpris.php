@@ -1535,6 +1535,13 @@ function heating_circuit_ids(array $points): array
             fn($id) => (int)!preg_match('/hastighed|speed/iu', $navn($id)) + 2 * (int)$points[$id]['writable']),
         'bt12' => $pick('bt12_id', '/\bBT12\b/u', ['°C'], $ingen),
         'bt3'  => $pick('bt3_id', '/\bBT3\b/u', ['°C'], $ingen),
+        // indstillinger: varmekurve og forskydning (klimasystem 1 foretrækkes)
+        'kurve' => $pick('kurve_id', '/varmekurve|heating curve|^kurve\b/iu', null,
+            fn($id) => ($id === 47007 ? -1 : 0) + (int)!preg_match('/\b(1|S1)\b|system 1/iu', $navn($id)), true,
+            '/køl|cool|min|max|egen|own|forskyd|offset/iu'),
+        'offset' => $pick('offset_id', '/forskydning|varmeforskydning|offset/iu', null,
+            fn($id) => ($id === 47011 ? -1 : 0) + (int)!preg_match('/\b(1|S1)\b|system 1|varme/iu', $navn($id)), true,
+            '/køl|cool|varmtvand|hot water|\bvv\b|rum|room|ventil|tid\b|time|grader|degree|pool|solar|sol\b/iu'),
         // beregnet (ønsket) fremløb efter varmekurven – klimasystem 1 foretrækkes, køling udelades
         'beregnet' => $pick('beregnet_id', '/beregnet\s+fremløb|calculated\s+(supply|flow)/iu', ['°C'],
             fn($id) => (int)!preg_match('/\b(1|S1)\b|system 1/iu', $navn($id)), false, '/køl|cool/iu'),
