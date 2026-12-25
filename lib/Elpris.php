@@ -1535,6 +1535,9 @@ function heating_circuit_ids(array $points): array
             fn($id) => (int)!preg_match('/hastighed|speed/iu', $navn($id)) + 2 * (int)$points[$id]['writable']),
         'bt12' => $pick('bt12_id', '/\bBT12\b/u', ['°C'], $ingen),
         'bt3'  => $pick('bt3_id', '/\bBT3\b/u', ['°C'], $ingen),
+        // beregnet (ønsket) fremløb efter varmekurven – klimasystem 1 foretrækkes, køling udelades
+        'beregnet' => $pick('beregnet_id', '/beregnet\s+fremløb|calculated\s+(supply|flow)/iu', ['°C'],
+            fn($id) => (int)!preg_match('/\b(1|S1)\b|system 1/iu', $navn($id)), false, '/køl|cool/iu'),
         'flow' => $pick('flow_id', '/\bBF1\b|flowmåler|flow ?meter/iu', ['l/min', 'l/h'],
             fn($id) => (int)(bool)preg_match('/input|linbus/iu', $navn($id))),
         'hz'   => find_point($points, 'kompressor_id', '/kompressor.*frekv|compressor.*freq/iu', ['Hz']),
