@@ -1536,7 +1536,7 @@ function heating_circuit_ids(array $points): array
         'bt12' => $pick('bt12_id', '/\bBT12\b/u', ['°C'], $ingen),
         'bt3'  => $pick('bt3_id', '/\bBT3\b/u', ['°C'], $ingen),
         // indstillinger: varmekurve og forskydning (klimasystem 1 foretrækkes)
-        'kurve' => $pick('kurve_id', '/varmekurve|heating curve|^kurve\b/iu', null,
+        'kurve' => $pick('kurve_id', '/kurve|curve/iu', null,
             fn($id) => ($id === 47007 ? -1 : 0) + (int)!preg_match('/\b(1|S1)\b|system 1/iu', $navn($id)), true,
             '/køl|cool|min|max|egen|own|forskyd|offset/iu'),
         'offset' => $pick('offset_id', '/forskydning|varmeforskydning|offset/iu', null,
