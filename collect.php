@@ -67,6 +67,21 @@ foreach (MyUplink::connectedNumbers() as $nr) {
 Nummer::set(null);
 exit($fejl ? 1 : 0);
 
+/** Log af forespørgsler efter ekstra parametre (varmekurve m.m.) – vises under Indstillinger. Seneste 40. */
+function kurve_diag(array $ids, bool $ok, array $svar, string $fejl = ''): void
+{
+    sort($ids);
+    $ud = [];
+    foreach ($svar as $p) {
+        $ud[] = ['id' => (int)($p['parameterId'] ?? 0), 'navn' => mb_substr((string)($p['parameterName'] ?? ''), 0, 60),
+            'v' => $p['value'] ?? null, 'str' => mb_substr((string)($p['strVal'] ?? ''), 0, 30)];
+    }
+    $log = json_decode((string)meta_get('kurve_diag'), true) ?: [];
+    $log[] = ['t' => time(), 'ids' => count($ids) > 12 ? $ids[0] . '–' . end($ids) . ' (' . count($ids) . ' id\'er)' : implode(', ', $ids),
+        'ok' => $ok, 'n' => count($svar), 'svar' => array_slice($ud, 0, 30), 'fejl' => mb_substr($fejl, 0, 300)];
+    meta_set('kurve_diag', json_encode(array_slice($log, -40), JSON_UNESCAPED_UNICODE));
+}
+
 /** Opsamling for det aktive nummer. Returnerer en kort status. */
 function collect_one(MyUplink $api, bool $fast, bool $forcePrices): string
 {
@@ -104,7 +119,7 @@ function collect_one(MyUplink $api, bool $fast, bool $forcePrices): string
         $kendte = array_map(fn($p) => (int)($p['parameterId'] ?? 0), $points);
         $husk = array_map('intval', array_filter(explode(',', (string)meta_get('kurve_ids'))));
         // valgt selv under Indstillinger: hentes altid
-        $valgt = array_map('intval', array_filter([opt_id('kurve_id'), opt_id('offset_id')], 'ctype_digit'));
+        $valgt = array_map('intval', array_filter([opt_id('kurve_id'), opt_id('offset_id'), opt_id('min_fremlob_id'), opt_id('max_fremlob_id')], 'ctype_digit'));
         $husk = array_values(array_unique(array_merge($husk, $valgt)));
         $faste = array_merge(...array_values(PUMPE_INDSTILLINGER));
         $spoerg = array_values(array_diff(array_unique(array_merge($faste, $husk)), $kendte));
@@ -124,14 +139,49 @@ function collect_one(MyUplink $api, bool $fast, bool $forcePrices): string
             }
             $spoerg = array_values(array_diff(array_unique(array_merge($spoerg, $omkring)), $kendte));
         }
-        if ($spoerg && ($sonde || $husk || time() - (int)meta_get('kurve_forsoeg') > 86400)) {
+        // Id'er, som myUplink har afvist enkeltvis, hviler en uge (ellers koster de kald ved hver kørsel)
+        $ukendte = array_filter(json_decode((string)meta_get('kurve_ukendte'), true) ?: [], fn($t) => time() - (int)$t < 7 * 86400);
+        $spoerg = array_values(array_diff($spoerg, array_map('intval', array_keys($ukendte))));
+        // Diagnose bestilt fra Indstillinger: spørg efter hvert kandidat-id for sig og log svarene
+        $diagNu = meta_get('kurve_diag_nu') === '1';
+        if ($diagNu) {
+            meta_delete('kurve_diag_nu');
+            $spoerg = array_values(array_unique(array_merge($spoerg, $faste, $valgt)));
+        }
+        if ($spoerg && ($diagNu || $sonde || $husk || time() - (int)meta_get('kurve_forsoeg') > 86400)) {
             meta_set('kurve_forsoeg', (string)time());
             $svar = [];
-            foreach (array_chunk($spoerg, 50) as $bid) {   // ikke for mange id'er i én forespørgsel
+            $hent = function (array $ids) use ($api, $deviceId, &$svar, &$ukendte): bool {
                 try {
-                    $svar = array_merge($svar, $api->points($deviceId, $bid));
+                    $r = $api->points($deviceId, $ids);
+                    $svar = array_merge($svar, $r);
+                    kurve_diag($ids, true, $r);
+                    if (count($ids) === 1 && !$r) {
+                        $ukendte[$ids[0]] = time();
+                    }
+                    return true;
                 } catch (Throwable $e) {
                     error_log('collect varmekurve: ' . $e->getMessage());
+                    kurve_diag($ids, false, [], $e->getMessage());
+                    if (count($ids) === 1 && str_contains($e->getMessage(), 'HTTP 4')) {
+                        $ukendte[$ids[0]] = time();
+                    }
+                    return false;
+                }
+            };
+            if ($diagNu) {
+                foreach (array_values(array_unique(array_merge($faste, $valgt))) as $id) {
+                    $hent([$id]);
+                }
+                $hent(array_values(array_unique(array_merge($faste, $valgt))));   // samme id'er i én forespørgsel
+            } else {
+                foreach (array_chunk($spoerg, 50) as $bid) {   // ikke for mange id'er i én forespørgsel
+                    // fejler en samlet forespørgsel (fx pga. ét ukendt id), prøves de vigtige id'er enkeltvis
+                    if (!$hent($bid)) {
+                        foreach (array_intersect($bid, array_merge($faste, $husk)) as $id) {
+                            $hent([$id]);
+                        }
+                    }
                 }
             }
             try {
@@ -150,6 +200,7 @@ function collect_one(MyUplink $api, bool $fast, bool $forcePrices): string
                     }
                 }
                 meta_set('kurve_ids', implode(',', $husk));
+                meta_set('kurve_ukendte', json_encode($ukendte));
             } catch (Throwable $e) {
                 error_log('collect varmekurve: ' . $e->getMessage());
             }
