@@ -1556,7 +1556,7 @@ function heating_circuit_ids(array $points): array
         'bt12' => $pick('bt12_id', '/\bBT12\b/u', ['°C'], $ingen),
         'bt3'  => $pick('bt3_id', '/\bBT3\b/u', ['°C'], $ingen),
         // indstillinger: varmekurve (NIBE 0–15) og forskydning (−10…10); kun værdier i det interval kan vælges
-        'kurve' => $indstilling('kurve_id', '/kurve|curve/iu', '/køl|cool|min|max|egen|own|forskyd|offset|shift/iu', 47007, 0, 15),
+        'kurve' => $indstilling('kurve_id', '/kurve|curve|hældning|slope/iu', '/køl|cool|min|max|egen|own|forskyd|offset|shift/iu', 47007, 0, 15),
         'offset' => $indstilling('offset_id', '/forskydning|offset/iu',
             '/køl|cool|varmtvand|hot water|\bvv\b|rum|room|ventil|tid\b|time|grader|degree|pool|solar|sol\b|pris|price/iu', 47011, -10, 10),
         // beregnet (ønsket) fremløb efter varmekurven – klimasystem 1 foretrækkes, køling udelades

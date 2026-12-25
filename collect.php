@@ -104,20 +104,37 @@ function collect_one(MyUplink $api, bool $fast, bool $forcePrices): string
         $kendte = array_map(fn($p) => (int)($p['parameterId'] ?? 0), $points);
         $husk = array_map('intval', array_filter(explode(',', (string)meta_get('kurve_ids'))));
         $spoerg = array_values(array_diff(array_unique(array_merge([47007, 47011], $husk)), $kendte));
-        $harKurve = (bool)array_filter($points, fn($p) => preg_match('/kurve|curve/iu', (string)($p['parameterName'] ?? ''))
-            && !preg_match('/min|max|køl|cool/iu', (string)($p['parameterName'] ?? '')));
-        $sonde = !$harKurve && !array_intersect($husk, [47007]) && time() - (int)meta_get('kurve_sonde') > 7 * 86400;
+        $erKurve = fn(string $n) => preg_match('/kurve|curve|hældning|slope/iu', $n) && !preg_match('/min|max|køl|cool|forskyd|offset|shift/iu', $n);
+        $harKurve = (bool)array_filter($points, fn($p) => $erKurve((string)($p['parameterName'] ?? '')));
+        $sonde = !$harKurve && time() - (int)meta_get('kurve_sonde2') > 7 * 86400;
         if ($sonde) {
-            meta_set('kurve_sonde', (string)time());
-            $spoerg = array_values(array_diff(array_unique(array_merge($spoerg, range(47000, 47100))), $kendte));
+            meta_set('kurve_sonde2', (string)time());
+            // S-serien bruger andre id'er end F-serien: søg også omkring de id'er, forskydningen har
+            $omkring = range(47000, 47100);
+            foreach ($points as $p) {
+                $n = (string)($p['parameterName'] ?? '');
+                if (preg_match('/forskydning|offset/iu', $n) && !preg_match('/køl|cool|varmtvand|hot water|rum|room|ventil|pris|price/iu', $n)) {
+                    $i = (int)($p['parameterId'] ?? 0);
+                    $omkring = array_merge($omkring, range(max(1, $i - 60), $i + 60));
+                }
+            }
+            $spoerg = array_values(array_diff(array_unique(array_merge($spoerg, $omkring)), $kendte));
         }
         if ($spoerg && ($sonde || $husk || time() - (int)meta_get('kurve_forsoeg') > 86400)) {
             meta_set('kurve_forsoeg', (string)time());
+            $svar = [];
+            foreach (array_chunk($spoerg, 50) as $bid) {   // ikke for mange id'er i én forespørgsel
+                try {
+                    $svar = array_merge($svar, $api->points($deviceId, $bid));
+                } catch (Throwable $e) {
+                    error_log('collect varmekurve: ' . $e->getMessage());
+                }
+            }
             try {
-                foreach ($api->points($deviceId, $spoerg) as $p) {
+                foreach ($svar as $p) {
                     $id = (int)($p['parameterId'] ?? 0);
                     $navn = (string)($p['parameterName'] ?? '');
-                    $kurve = preg_match('/kurve|curve/iu', $navn) && !preg_match('/min|max|køl|cool|forskyd|offset|shift/iu', $navn);
+                    $kurve = $erKurve($navn);
                     if ($id === 0 || in_array($id, $kendte, true) || !(in_array($id, [47007, 47011], true) || in_array($id, $husk, true) || $kurve)) {
                         continue;
                     }
