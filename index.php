@@ -592,7 +592,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <div class="tile" title="<?= h($nm($vk['beregnet'])) ?>"><div class="label">Beregnet fremløb</div><div class="value"><?= h($val($vk['beregnet'])) ?></div><div class="sub"><?php
         $bAfv = $num($vk['beregnet']) !== null && $num($vk['bt12']) !== null ? $num($vk['bt12']) - $num($vk['beregnet']) : null;
         echo $bAfv === null ? 'ønsket efter varmekurven' : 'BT12 ligger ' . h($f(abs($bAfv), 1, '°C')) . ($bAfv >= 0 ? ' over' : ' under'); ?></div><?= $vm('beregnet') ?></div>
-      <?php if ($vk['kurve'] !== null || $vk['offset'] !== null): ?>
+      <?php if ($vk['kurve'] !== null || $vk['offset'] !== null || (($vkMin['kurve'] ?? '– / –') !== '– / –')): ?>
       <div class="tile" title="<?= h($nm($vk['kurve'])) ?> · <?= h($nm($vk['offset'])) ?>"><div class="label">Varmekurve / forskydning</div><div class="value"><?= h($val($vk['kurve'])) ?> / <?= h($val($vk['offset'])) ?></div><div class="sub">indstilling i pumpen</div><?= $vm('kurve') ?></div>
       <?php endif; ?>
       <div class="tile" title="<?= h($nm($vk['bt3'])) ?>"><div class="label">Retur (BT3)</div><div class="value"><?= h($val($vk['bt3'])) ?></div><div class="sub">vandet tilbage fra varmesystemet</div><?= $vm('bt3') ?></div>
