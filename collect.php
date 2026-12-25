@@ -78,7 +78,7 @@ function kurve_diag(array $ids, bool $ok, array $svar, string $fejl = ''): void
     }
     $log = json_decode((string)meta_get('kurve_diag'), true) ?: [];
     $log[] = ['t' => time(), 'ids' => count($ids) > 12 ? $ids[0] . '–' . end($ids) . ' (' . count($ids) . ' id\'er)' : implode(', ', $ids),
-        'ok' => $ok, 'n' => count($svar), 'svar' => array_slice($ud, 0, 30), 'fejl' => mb_substr($fejl, 0, 300)];
+        'ok' => $ok, 'n' => count($svar), 'svar' => array_slice($ud, 0, 50), 'fejl' => mb_substr($fejl, 0, 300)];
     meta_set('kurve_diag', json_encode(array_slice($log, -40), JSON_UNESCAPED_UNICODE));
 }
 
@@ -174,6 +174,10 @@ function collect_one(MyUplink $api, bool $fast, bool $forcePrices): string
                     $hent([$id]);
                 }
                 $hent(array_values(array_unique(array_merge($faste, $valgt))));   // samme id'er i én forespørgsel
+                // bred søgning: alle id'er 3400–3899 (S-seriens område omkring forskydningen 3671), uanset navn
+                foreach (array_chunk(range(3400, 3899), 50) as $bid) {
+                    $hent($bid);
+                }
             } else {
                 foreach (array_chunk($spoerg, 50) as $bid) {   // ikke for mange id'er i én forespørgsel
                     // fejler en samlet forespørgsel (fx pga. ét ukendt id), prøves de vigtige id'er enkeltvis

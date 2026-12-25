@@ -836,6 +836,45 @@
         options: o });
     }
 
+    // Faktisk varmekurve: beregnet fremløb mod udetemperatur (punkter + median pr. grad)
+    var kEl = document.getElementById('vk-data'), kCanvas = document.getElementById('vk-kurve');
+    if (kEl && kCanvas) {
+      var kj = JSON.parse(kEl.textContent);
+      var nu = Date.now() / 1000;
+      var sets = [];
+      function kurveSet(k, navn, farve) {
+        sets.push({ type: 'scatter', label: navn + ' (timer)', data: k.punkter.map(function (p) { return { x: p[0], y: p[1], t: p[2] }; }),
+          backgroundColor: k.punkter.map(function (p) { return nu - p[2] < 86400 ? farve : farve + '40'; }),
+          pointRadius: 2.5, pointHoverRadius: 5, order: 2 });
+        sets.push({ type: 'line', label: navn + ' (median)', data: k.kurve.map(function (p) { return { x: p[0], y: p[1], n: p[2] }; }),
+          borderColor: farve, backgroundColor: farve, borderWidth: 2.5, pointRadius: 0, tension: 0.2, order: 1 });
+      }
+      kurveSet(kj.kurve, kj.navn, '#1ea672');
+      if (kj.kurve_min && kj.kurve_min.punkter && kj.kurve_min.punkter.length) kurveSet(kj.kurve_min, kj.navn_min, '#e8743b');
+      makeChart(kCanvas, 'varmekreds:kurve', {
+        data: { datasets: sets },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: false,
+          scales: {
+            x: { type: 'linear', reverse: true, title: { display: true, text: 'Udetemperatur BT1 (°C) – koldere mod højre' } },
+            y: { title: { display: true, text: 'Beregnet fremløb (°C)' } },
+          },
+          plugins: {
+            legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } },
+            tooltip: { callbacks: { label: function (c) {
+              var r = c.raw;
+              if (r.t) {
+                var d = new Date(r.t * 1000);
+                return c.dataset.label.replace(' (timer)', '') + ': ' + fmt(r.y, '°C') + ' ved ' + fmt(r.x, '°C') + ' ude · '
+                  + d.toLocaleString('da-DK', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+              }
+              return c.dataset.label + ': ' + fmt(r.y, '°C') + ' ved ' + r.x + ' °C ude (' + r.n + ' timer)';
+            } } },
+          },
+        },
+      });
+    }
+
     // Dag for dag (beregnet på serveren)
     var dEl = document.getElementById('vk-data'), dCanvas = document.getElementById('vk-dage');
     if (dEl && dCanvas) {

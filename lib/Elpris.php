@@ -1588,6 +1588,41 @@ function heating_circuit_ids(array $points): array
     return $ids;
 }
 
+/**
+ * Den faktiske varmekurve: timegennemsnit af beregnet fremløb mod udetemperaturen (BT1) de seneste $dage.
+ * myUplink sender ikke kurvens indstilling for alle pumper (fx S735), men det beregnede fremløb viser,
+ * hvad kurven + forskydningen giver i praksis. 'kurve' er medianen pr. hel grad udetemperatur.
+ */
+function varmekurve_faktisk(array $points, int $dage = 30): array
+{
+    $vk = heating_circuit_ids($points);
+    $ude = outdoor_id($points);
+    if ($vk['beregnet'] === null || $ude === null) {
+        return [];
+    }
+    $st = db()->prepare('SELECT u.hour_ts, u.avg_value AS ude, b.avg_value AS fl FROM ' . t('Hourly') . ' u
+        JOIN ' . t('Hourly') . ' b ON b.nummer = u.nummer AND b.hour_ts = u.hour_ts AND b.parameter_id = ?
+        WHERE u.nummer = ? AND u.parameter_id = ? AND u.hour_ts >= ? ORDER BY u.hour_ts');
+    $st->execute([$vk['beregnet'], nummer(), $ude, time() - $dage * 86400]);
+    $pkt = [];
+    $spand = [];
+    foreach ($st as $r) {
+        $x = round((float)$r['ude'], 1);
+        $y = round((float)$r['fl'], 1);
+        $pkt[] = [$x, $y, (int)$r['hour_ts']];
+        $spand[(int)round($x)][] = $y;
+    }
+    ksort($spand);
+    $kurve = [];
+    foreach ($spand as $x => $ys) {
+        sort($ys);
+        $kurve[] = [$x, $ys[intdiv(count($ys), 2)], count($ys)];
+    }
+    $med = array_column($kurve, 1);
+    return ['punkter' => $pkt, 'kurve' => $kurve, 'min' => $med ? min($med) : null, 'max' => $med ? max($med) : null,
+        'ude_min' => $kurve ? $kurve[0][0] : null, 'ude_max' => $kurve ? end($kurve)[0] : null];
+}
+
 /** Varmeeffekt ud fra flow og temperaturforskel (vand: 4,18 kJ/kg·K). */
 function kreds_effekt(?float $flowLmin, ?float $dt): ?float
 {

@@ -464,7 +464,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     <h2>myUplink-diagnose: ekstra parametre</h2>
     <p class="hint">Varmekurve, forskydning og min./maks. fremløb er ikke altid med i myUplinks almindelige liste, så de hentes direkte på id
       (<?= h(implode(', ', array_merge(...array_values(PUMPE_INDSTILLINGER)))) ?><?php $eg = array_filter([opt_id('kurve_id'), opt_id('offset_id'), opt_id('min_fremlob_id'), opt_id('max_fremlob_id')]); echo $eg ? ' + dine egne: ' . h(implode(', ', $eg)) : ''; ?>).
-      Her ses hvad myUplink svarede. <em>Testen</em> spørger efter hvert id for sig ved næste opsamling.</p>
+      Her ses hvad myUplink svarede. <em>Testen</em> spørger efter hvert id for sig og derefter efter alle id'er 3400–3899 (uanset navn) ved næste opsamling.</p>
     <form method="post" action="?side=indstillinger#diagnose"><input type="hidden" name="handling" value="kurve_diag"><button type="submit">Test hentning af id'er</button>
       <?= meta_get('kurve_diag_nu', Nummer::egen()) === '1' ? '<span class="hint"> – venter på næste opsamling …</span>' : '' ?></form>
     <?php if ($diag): ?>
@@ -609,7 +609,10 @@ if (del_noegle() !== null) { ob_start('del_links'); }
         });
     }
     $vm = fn(string $k) => min_linje($vkMin[$k] ?? null);
-    $vkJson = ['dage' => $vkDage, 'ref' => $ref];
+    $vkKurve = varmekurve_faktisk($points);
+    $vkKurveMin = sammenlign_egen() ? med_nummer(Nummer::egen(), fn() => varmekurve_faktisk(egne_points())) : [];
+    $vkJson = ['dage' => $vkDage, 'ref' => $ref, 'kurve' => $vkKurve, 'kurve_min' => $vkKurveMin ?: null,
+        'navn' => viser_anden() ? (husstand_beskrivelser()[nummer()] ?? 'Husstand nr. ' . nummer()) : 'Beregnet fremløb', 'navn_min' => min_etiket()];
 ?>
   <div class="ranges" role="group" aria-label="Periode">
     <?php foreach (['24h' => '24 timer', '7d' => '7 dage', '30d' => '30 dage', '1y' => '1 år'] as $k => $label): ?>
@@ -659,6 +662,18 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     <p class="hint">Stor temperaturforskel: lavt flow i forhold til varmeeffekten. Meget lille forskel: højt flow eller lav varmeeffekt.
       En lille forskel er ikke i sig selv tegn på et tilstoppet filter – et tilstoppet filter giver typisk lavere flow og dermed <em>større</em> forskel.</p>
     <div class="chart"><canvas id="vk-temp"></canvas></div>
+
+    <h3 style="margin-top:18px">Faktisk varmekurve – seneste 30 dage</h3>
+    <p class="hint">Beregnet fremløb mod udetemperaturen (BT1), time for time. Det er den kurve, pumpen faktisk styrer efter – varmekurve og
+      forskydning<?= $vk['offset'] !== null ? ' (nu ' . h($val($vk['offset'])) . ')' : '' ?> lagt sammen. Den fuldt optrukne linje er medianen pr. grad.
+      Vandrette stykker i top og bund er typisk maks. og min. fremløb. En ændring af kurven eller forskydningen ses som et nyt sæt punkter.</p>
+    <?php if (!$vkKurve || !$vkKurve['punkter']): ?>
+      <p class="hint"><?= $vk['beregnet'] === null ? 'Parameteren "Beregnet fremløb" findes ikke for pumpen.' : 'Der er endnu ingen timedata.' ?></p>
+    <?php else: ?>
+      <div class="chart"><canvas id="vk-kurve"></canvas></div>
+      <p class="hint">Beregnet fremløb i perioden: <?= h($f($vkKurve['min'], 1, '°C')) ?> ved <?= h($f((float)$vkKurve['ude_max'], 0, '°C')) ?> ude
+        til <?= h($f($vkKurve['max'], 1, '°C')) ?> ved <?= h($f((float)$vkKurve['ude_min'], 0, '°C')) ?> ude (median pr. grad).</p>
+    <?php endif; ?>
 
     <h3 style="margin-top:18px">Gradminutter og kompressor</h3>
     <p class="hint">Falder gradminutterne (bliver mere negative), selvom kompressoren arbejder, vokser varmeunderskuddet – anlægget leverer ikke nok varme til huset.</p>
