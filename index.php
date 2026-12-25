@@ -7,7 +7,7 @@ require __DIR__ . '/lib/Gulvvarme.php';
 require __DIR__ . '/lib/Admin.php';
 require __DIR__ . '/lib/Eksport.php';
 
-$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'oversigt', 'historik', 'varmekreds', 'gulvvarme', 'indstillinger', 'temperaturer', 'ventilation'], true)
+$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'oversigt', 'historik', 'varmekreds', 'effektivitet', 'gulvvarme', 'indstillinger', 'temperaturer', 'ventilation'], true)
     || ($_GET['side'] ?? '') === 'administration' && er_admin() ? $_GET['side'] : 'energilog';
 $error = null;
 $points = $members = $alarms = $history = [];
@@ -331,6 +331,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     <a href="?side=temperaturer" class="<?= $side === 'temperaturer' ? 'on' : '' ?>">Temperaturer</a>
     <a href="?side=ventilation" class="<?= $side === 'ventilation' ? 'on' : '' ?>">Ventilation</a>
     <a href="?side=varmekreds" class="<?= $side === 'varmekreds' ? 'on' : '' ?>">Varmekreds</a>
+    <a href="?side=effektivitet" class="<?= $side === 'effektivitet' ? 'on' : '' ?>">Energieffektivitet</a>
     <?php if (Gulvvarme::harData()): ?>
     <a href="?side=gulvvarme" class="<?= $side === 'gulvvarme' ? 'on' : '' ?>">Gulvvarme</a>
     <?php endif; ?>
@@ -824,6 +825,62 @@ if (del_noegle() !== null) { ob_start('del_links'); }
   </section>
   <?php endif; ?>
 
+<?php elseif ($side === 'effektivitet'):
+    $iDag = date('Y-m-d');
+    $dato = (string)($_GET['dato'] ?? '');
+    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $dato, $m) || !checkdate((int)$m[2], (int)$m[3], (int)$m[1]) || $dato > $iDag) {
+        $dato = $iDag;
+    }
+    $t0 = strtotime($dato . ' 00:00');
+    $eff = effektivitet_dag($points, $t0);
+    $effMin = sammenlign_egen() ? med_nummer(Nummer::egen(), fn() => effektivitet_dag(egne_points(), $t0)) : null;
+    $f = fn(?float $v, int $d = 1) => $v === null ? '–' : number_format($v, $d, ',', '.');
+    $mm = fn(?string $v) => min_linje($effMin === null ? null : $v);
+    $forrige = date('Y-m-d', strtotime('-1 day', $t0));
+    $naeste = date('Y-m-d', strtotime('+1 day', $t0));
+    $sen = $eff['seneste'];
+    $senMin = $effMin['seneste'] ?? null;
+    $effData = ['timer' => $eff['timer'], 'min' => $effMin ? $effMin['timer'] : null, 'navn_min' => min_etiket()];
+?>
+  <section class="card effektivitet">
+    <h2>Energieffektivitet</h2>
+    <form class="hist-nav" method="get">
+      <input type="hidden" name="side" value="effektivitet">
+      <a class="btn" href="?side=effektivitet&amp;dato=<?= h($forrige) ?>" aria-label="Forrige dag">‹</a>
+      <input type="date" name="dato" value="<?= h($dato) ?>" max="<?= h($iDag) ?>" onchange="this.form.submit()">
+      <?php if ($naeste <= $iDag): ?><a class="btn" href="?side=effektivitet&amp;dato=<?= h($naeste) ?>" aria-label="Næste dag">›</a><?php endif; ?>
+      <?php if ($dato !== $iDag): ?><a class="btn" href="?side=effektivitet">I dag</a><?php endif; ?>
+      <noscript><button type="submit">Vis</button></noscript>
+    </form>
+    <p class="hint">COP = afgivet varme (varme + varmtvand) ÷ elforbrug. <strong>COP for timen</strong> svinger meget – fx ved afrimning og varmtvand.
+      <strong>COP for dagen</strong> er al varme ÷ al el fra midnat og frem til timen, så den viser, hvordan dagens samlede effektivitet udvikler sig.
+      Timer med under 0,05 kWh el får ingen COP.</p>
+    <div class="tiles">
+      <div class="tile"><div class="label">COP for dagen<?= $dato === $iDag ? ' (siden midnat)' : '' ?></div><div class="value"><?= $f($eff['cop'], 2) ?></div><?= $mm($effMin ? $f($effMin['cop'], 2) : null) ?></div>
+      <div class="tile"><div class="label">COP seneste hele time</div><div class="value"><?= $f($sen['cop'] ?? null, 2) ?></div>
+        <div class="sub"><?= $sen ? h(date('H', $sen['t']) . '–' . date('H', $sen['t'] + 3600)) : '&nbsp;' ?></div><?= $mm($effMin ? $f($senMin['cop'] ?? null, 2) : null) ?></div>
+      <div class="tile"><div class="label">Elforbrug</div><div class="value"><?= $f($eff['el'], 2) ?> kWh</div><?= $mm($effMin ? $f($effMin['el'], 2) . ' kWh' : null) ?></div>
+      <div class="tile"><div class="label">Afgivet varme</div><div class="value"><?= $f($eff['varme'], 2) ?> kWh</div><?= $mm($effMin ? $f($effMin['varme'], 2) . ' kWh' : null) ?></div>
+      <div class="tile"><div class="label">Timer: bedste / dårligste COP</div><div class="value"><?= $f($eff['bedste'], 1) ?> / <?= $f($eff['daarligste'], 1) ?></div><?= $mm($effMin ? $f($effMin['bedste'], 1) . ' / ' . $f($effMin['daarligste'], 1) : null) ?></div>
+    </div>
+    <?php if (!array_filter(array_column($eff['timer'], 'el'), fn($v) => $v !== null)): ?>
+      <p class="hint">Der er ingen energidata for dagen.</p>
+    <?php else: ?>
+      <h3>COP og elforbrug time for time</h3>
+      <div class="chart chart-hoej"><canvas id="eff-chart"></canvas></div>
+      <div class="table-wrap"><table class="vk-tabel eff-tabel">
+        <thead><tr><th>Time</th><th>El</th><th>Varme</th><th>COP timen</th><th>COP dagen</th><th>Ude</th></tr></thead>
+        <tbody>
+        <?php foreach (array_reverse($eff['timer']) as $r): ?>
+          <tr><td><?= h(date('H', $r['t']) . '–' . date('H', $r['t'] + 3600)) ?></td>
+            <td><?= $f($r['el'], 2) ?> kWh</td><td><?= $f($r['varme'], 2) ?> kWh</td>
+            <td><?= $f($r['cop'], 2) ?></td><td><strong><?= $f($r['cop_dag'], 2) ?></strong></td><td><?= $r['ude'] === null ? '–' : $f($r['ude']) . ' °C' ?></td></tr>
+        <?php endforeach; ?>
+        </tbody>
+      </table></div>
+      <script type="application/json" id="eff-data"><?= json_encode($effData, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script>
+    <?php endif; ?>
+  </section>
 <?php elseif ($side === 'energilog'):
     $el = energilog($points);
     $f = fn(?float $v, int $d = 1) => $v === null ? '–' : number_format($v, $d, ',', '.');

@@ -321,3 +321,8 @@ a.valg.on { background: var(--accent); border-color: var(--accent); color: #fff;
 #params thead .kol-filter th { padding-top: 0; }
 #params thead .kol-filter input, #params thead .kol-filter select { font: inherit; font-size: 13px; width: 100%; min-width: 4.5em; box-sizing: border-box;
   padding: 4px 6px; border: 1px solid var(--grid); border-radius: 6px; background: var(--card); color: var(--text); text-transform: none; font-weight: 400; }
+
+/* Energieffektivitet */
+.chart.chart-hoej { height: 360px; }
+.eff-tabel td { font-variant-numeric: tabular-nums; }
+.hist-nav .btn { white-space: nowrap; }

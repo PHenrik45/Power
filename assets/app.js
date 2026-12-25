@@ -359,8 +359,12 @@
   var defaultLegendClick = Chart.defaults.plugins.legend.onClick;
   function storeKey(chartKey, label) { return 'vp-skjul:' + chartKey + ':' + label; }
   function makeChart(canvas, chartKey, cfg) {
+    // Gemt valg i browseren går forud; ellers datasættets eget udgangspunkt (hidden: true = skjult fra start)
     cfg.data.datasets.forEach(function (ds) {
-      try { ds.hidden = localStorage.getItem(storeKey(chartKey, ds.label)) === '1'; } catch (e) {}
+      try {
+        var v = localStorage.getItem(storeKey(chartKey, ds.label));
+        ds.hidden = v === null ? !!ds.hidden : v === '1';
+      } catch (e) {}
     });
     var legend = cfg.options.plugins.legend = cfg.options.plugins.legend || {};
     legend.onClick = function (e, item, leg) {
@@ -368,8 +372,7 @@
       var ds = leg.chart.data.datasets[item.datasetIndex];
       var hidden = !leg.chart.isDatasetVisible(item.datasetIndex);
       try {
-        if (hidden) localStorage.setItem(storeKey(chartKey, ds.label), '1');
-        else localStorage.removeItem(storeKey(chartKey, ds.label));
+        localStorage.setItem(storeKey(chartKey, ds.label), hidden ? '1' : '0');
       } catch (err) {}
     };
     legend.onHover = function (e) { e.native.target.style.cursor = 'pointer'; };
@@ -578,6 +581,7 @@
   var energyCanvas = document.getElementById('energy-chart');
   if (energyCanvas) initEnergy(energyCanvas);
   initHistorik();
+  initEffektivitet();
   initGulvvarme();
   // Genindlæs siden hvert 5. minut, så kort og alarmer også opdateres
   setTimeout(function () { location.reload(); }, 5 * 60 * 1000);
@@ -1058,6 +1062,50 @@
     document.getElementById('e-next').addEventListener('click', function () { offset++; load(); });
     load();
   }
+  // --- Energieffektivitet: elforbrug (søjler) og COP for timen / løbende for dagen (linjer) ---
+  function initEffektivitet() {
+    var el = document.getElementById('eff-data'), canvas = document.getElementById('eff-chart');
+    if (!el || !canvas) return;
+    var j = JSON.parse(el.textContent);
+    var lab = j.timer.map(function (r) { return r.h + ''; });   // serverens lokale tid
+    var sets = [
+      { type: 'bar', label: 'Elforbrug (kWh)', unit: 'kWh', data: j.timer.map(function (r) { return r.el; }),
+        backgroundColor: '#2a78d655', borderColor: '#2a78d6', borderWidth: 1, yAxisID: 'kwh', order: 3 },
+      { type: 'bar', label: 'Afgivet varme (kWh)', unit: 'kWh', data: j.timer.map(function (r) { return r.varme; }),
+        backgroundColor: '#e8743b44', borderColor: '#e8743b', borderWidth: 1, yAxisID: 'kwh', order: 4, hidden: true },
+      { type: 'line', label: 'COP for timen', unit: '', data: j.timer.map(function (r) { return r.cop; }),
+        borderColor: '#a05fd1', backgroundColor: '#a05fd1', borderWidth: 1.5, pointRadius: 3, spanGaps: false, yAxisID: 'cop', order: 2 },
+      { type: 'line', label: 'COP for dagen (løbende)', unit: '', data: j.timer.map(function (r) { return r.cop_dag; }),
+        borderColor: '#1ea672', backgroundColor: '#1ea672', borderWidth: 3, pointRadius: 0, tension: 0.25, spanGaps: true, yAxisID: 'cop', order: 1 },
+      { type: 'line', label: 'Udetemperatur (°C)', unit: '°C', data: j.timer.map(function (r) { return r.ude; }),
+        borderColor: '#7a7f87', backgroundColor: '#7a7f87', borderWidth: 1.5, borderDash: [4, 3], pointRadius: 0, yAxisID: 'ude', order: 5, hidden: true },
+    ];
+    if (j.min) {
+      sets.push({ type: 'line', label: j.navn_min + ': COP for dagen', unit: '', data: j.min.map(function (r) { return r.cop_dag; }),
+        borderColor: '#e8743b', backgroundColor: '#e8743b', borderWidth: 2, borderDash: [6, 4], pointRadius: 0, tension: 0.25, spanGaps: true, yAxisID: 'cop', order: 1 });
+    }
+    makeChart(canvas, 'effektivitet', {
+      data: { labels: lab, datasets: sets },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: { mode: 'index', intersect: false },
+        scales: {
+          x: { grid: { display: false }, title: { display: true, text: 'Time' } },
+          kwh: { position: 'left', beginAtZero: true, title: { display: true, text: 'kWh' } },
+          cop: { position: 'right', beginAtZero: true, suggestedMax: 5, title: { display: true, text: 'COP' }, grid: { display: false } },
+          ude: { position: 'right', display: 'auto', title: { display: true, text: '°C' }, grid: { display: false } },
+        },
+        plugins: {
+          legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } },
+          tooltip: { callbacks: {
+            title: function (c) { var h = +c[0].label; return h + '–' + (h + 1); },
+            label: function (c) { return c.parsed.y === null ? null : c.dataset.label + ': ' + fmt(c.parsed.y, c.dataset.unit === 'kWh' ? 'kWh' : c.dataset.unit); },
+          } },
+        },
+      },
+    });
+  }
+
   function initHistorik() {
     var el = document.getElementById('hist-data');
     if (!el) return;

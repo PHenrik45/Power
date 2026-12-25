@@ -1623,6 +1623,50 @@ function varmekurve_faktisk(array $points, int $dage = 30): array
         'ude_min' => $kurve ? $kurve[0][0] : null, 'ude_max' => $kurve ? end($kurve)[0] : null];
 }
 
+/**
+ * Energieffektivitet for ét døgn (fra midnat): pr. time el (kWh), varme (kWh), COP for timen og
+ * løbende COP for dagen (summeret varme ÷ summeret el fra midnat til og med timen) samt udetemperatur.
+ */
+function effektivitet_dag(array $points, int $t0): array
+{
+    $t1 = strtotime('+1 day', $t0);
+    $el = energy_hourly('use', $points, $t0, $t1);
+    $varme = energy_hourly('prod', $points, $t0, $t1);
+    $ude = [];
+    if (($uid = outdoor_id($points)) !== null) {
+        $st = db()->prepare('SELECT hour_ts, avg_value FROM ' . t('Hourly') . ' WHERE nummer = ? AND parameter_id = ? AND hour_ts >= ? AND hour_ts < ?');
+        $st->execute([nummer(), $uid, $t0, $t1]);
+        foreach ($st as $r) {
+            $ude[(int)$r['hour_ts']] = round((float)$r['avg_value'], 1);
+        }
+    }
+    $timer = [];
+    $sumEl = $sumVarme = 0.0;
+    for ($h = $t0; $h < $t1 && $h <= time(); $h += 3600) {
+        $e = isset($el[$h]) ? (float)$el[$h] : null;
+        $v = isset($varme[$h]) ? (float)$varme[$h] : null;
+        if ($e !== null && $v !== null) {
+            $sumEl += $e;
+            $sumVarme += $v;
+        }
+        $timer[] = [
+            't' => $h, 'h' => (int)date('G', $h), 'el' => $e === null ? null : round($e, 3), 'varme' => $v === null ? null : round($v, 3),
+            'cop' => $e !== null && $v !== null && $e >= 0.05 ? round($v / $e, 2) : null,
+            'cop_dag' => $sumEl >= 0.05 ? round($sumVarme / $sumEl, 2) : null,
+            'ude' => $ude[$h] ?? null,
+        ];
+    }
+    $med = array_values(array_filter($timer, fn($r) => $r['cop'] !== null));
+    $hele = array_values(array_filter($med, fn($r) => $r['t'] + 3600 <= time()));   // kun afsluttede timer
+    return [
+        'timer' => $timer, 'el' => round($sumEl, 2), 'varme' => round($sumVarme, 2),
+        'cop' => $sumEl >= 0.05 ? round($sumVarme / $sumEl, 2) : null,
+        'seneste' => $hele ? end($hele) : null,
+        'bedste' => $med ? max(array_column($med, 'cop')) : null,
+        'daarligste' => $med ? min(array_column($med, 'cop')) : null,
+    ];
+}
+
 /** Varmeeffekt ud fra flow og temperaturforskel (vand: 4,18 kJ/kg·K). */
 function kreds_effekt(?float $flowLmin, ?float $dt): ?float
 {
