@@ -51,6 +51,8 @@ const INDSTILLING_FELTER = [
         'flow_id'            => ['Varmekreds: flow BF1', 'id', ''],
         'dm_id'              => ['Varmekreds: gradminutter', 'id', ''],
         'prio_id'            => ['Varmekreds: driftsprioritering', 'id', ''],
+        'kurve_id'           => ['Varmekreds: varmekurve', 'id', ''],
+        'offset_id'          => ['Varmekreds: forskydning', 'id', ''],
         'hurtig_ids'         => ['Hurtig opsamling', 'ids', 'Ekstra parametre der hentes hvert minut'],
     ],
 ];
@@ -593,7 +595,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
         $bAfv = $num($vk['beregnet']) !== null && $num($vk['bt12']) !== null ? $num($vk['bt12']) - $num($vk['beregnet']) : null;
         echo $bAfv === null ? 'ønsket efter varmekurven' : 'BT12 ligger ' . h($f(abs($bAfv), 1, '°C')) . ($bAfv >= 0 ? ' over' : ' under'); ?></div><?= $vm('beregnet') ?></div>
       <?php if ($vk['kurve'] !== null || $vk['offset'] !== null || (($vkMin['kurve'] ?? '– / –') !== '– / –')): ?>
-      <div class="tile" title="<?= h($nm($vk['kurve'])) ?> · <?= h($nm($vk['offset'])) ?>"><div class="label">Varmekurve / forskydning</div><div class="value"><?= h($val($vk['kurve'])) ?> / <?= h($val($vk['offset'])) ?></div><div class="sub">id <?= $vk['kurve'] !== null ? (int)$vk['kurve'] : '–' ?> / <?= $vk['offset'] !== null ? (int)$vk['offset'] : '–' ?></div><?= $vm('kurve') ?></div>
+      <div class="tile" title="<?= h($nm($vk['kurve'])) ?> · <?= h($nm($vk['offset'])) ?>"><div class="label">Varmekurve / forskydning</div><div class="value"><?= h($val($vk['kurve'])) ?> / <?= h($val($vk['offset'])) ?></div><div class="sub">Kurve: <?= h($nm($vk['kurve'])) ?><br>Forskydning: <?= h($nm($vk['offset'])) ?><?= offentlig() ? '' : '<br><a href="?side=indstillinger">Vælg selv id</a>' ?></div><?= $vm('kurve') ?></div>
       <?php endif; ?>
       <div class="tile" title="<?= h($nm($vk['bt3'])) ?>"><div class="label">Retur (BT3)</div><div class="value"><?= h($val($vk['bt3'])) ?></div><div class="sub">vandet tilbage fra varmesystemet</div><?= $vm('bt3') ?></div>
       <div class="tile"><div class="label">BT12 − BT3</div><div class="value"><?= h($f($diff, 1, '°C')) ?></div><div class="sub">forskel fremløb/retur</div><?= $vm('diff') ?></div>
