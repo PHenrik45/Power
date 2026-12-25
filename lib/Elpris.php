@@ -1509,7 +1509,7 @@ function power_kwh_hourly(int $id, array $points, int $from, int $to): array
 /** Kandidat-id'er for pumpens indstillinger for klimasystem 1, i prioriteret rækkefølge. */
 const PUMPE_INDSTILLINGER = [
     'kurve'       => [47007, 40027, 26],
-    'offset'      => [47011, 40031, 30],
+    'offset'      => [47011, 3671, 40031, 30], // 3671: bekræftet på S735
     'min_fremlob' => [47015, 40035, 34],
     'max_fremlob' => [47019, 40039, 38],
 ];
