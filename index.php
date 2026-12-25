@@ -565,7 +565,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
             $ff = $v['flow'] !== null && isset($p[$v['flow']]) && $p[$v['flow']]['unit'] === 'l/h' ? 1 / 60 : 1.0;
             $fl = $num($v['flow']) !== null ? $num($v['flow']) * $ff : null;
             $d = $num($v['bt12']) !== null && $num($v['bt3']) !== null ? $num($v['bt12']) - $num($v['bt3']) : null;
-            return ['gp1' => $vl($v['gp1']), 'flow' => $f($fl, 1, 'l/min'), 'bt12' => $vl($v['bt12']), 'bt3' => $vl($v['bt3']),
+            return ['gp1' => $vl($v['gp1']), 'flow' => $f($fl, 1, 'l/min'), 'bt12' => $vl($v['bt12']), 'beregnet' => $vl($v['beregnet']), 'bt3' => $vl($v['bt3']),
                 'diff' => $f($d, 1, '°C'), 'kw' => $f(kreds_effekt($fl, $d), 1, 'kW'), 'dm' => $vl($v['dm']), 'hz' => $vl($v['hz'])];
         });
     }
@@ -577,7 +577,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <button type="button" data-vrange="<?= $k ?>" class="<?= $k === '24h' ? 'on' : '' ?>"><?= $label ?></button>
     <?php endforeach; ?>
   </div>
-  <section class="card" id="varmekreds"<?php foreach (['gp1', 'bt12', 'bt3', 'flow', 'hz', 'dm', 'prio'] as $k): ?> data-<?= $k ?>="<?= (int)$vk[$k] ?>"<?php endforeach; ?> data-prio-varme="<?= h((string)$vk['prio_varme']) ?>" data-flow-faktor="<?= h((string)$flowFaktor) ?>">
+  <section class="card" id="varmekreds"<?php foreach (['gp1', 'bt12', 'bt3', 'beregnet', 'flow', 'hz', 'dm', 'prio'] as $k): ?> data-<?= $k ?>="<?= (int)$vk[$k] ?>"<?php endforeach; ?> data-prio-varme="<?= h((string)$vk['prio_varme']) ?>" data-flow-faktor="<?= h((string)$flowFaktor) ?>">
     <h2>Varmekreds</h2>
     <p class="hint">Cirkulationspumpen GP1 regulerer selv sin hastighed efter anlæggets behov, så en høj hastighed (fx 80 %) er ikke i sig selv en fejl.
       Det vigtige er, hvor meget vand den får rundt (flowet) ved en given hastighed. Tallene vurderes kun, mens kompressoren kører på varme.</p>
@@ -589,6 +589,9 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <div class="tile" title="<?= h($nm($vk['gp1'])) ?>"><div class="label">GP1 hastighed</div><div class="value"><?= h($val($vk['gp1'])) ?></div><div class="sub">reguleres automatisk</div><?= $vm('gp1') ?></div>
       <div class="tile" title="<?= h($nm($vk['flow'])) ?>"><div class="label">Flow (BF1)</div><div class="value"><?= h($f($flowNu, 1, 'l/min')) ?></div><div class="sub"><?= $prNu !== null ? h($f($prNu, 1)) . ' l/min pr. 10 % GP1' . ($ref !== null ? ' · normalt ' . h($f($ref, 1)) : '') : '&nbsp;' ?></div><?= $vm('flow') ?></div>
       <div class="tile" title="<?= h($nm($vk['bt12'])) ?>"><div class="label">Fremløb (BT12)</div><div class="value"><?= h($val($vk['bt12'])) ?></div><?= $vm('bt12') ?></div>
+      <div class="tile" title="<?= h($nm($vk['beregnet'])) ?>"><div class="label">Beregnet fremløb</div><div class="value"><?= h($val($vk['beregnet'])) ?></div><div class="sub"><?php
+        $bAfv = $num($vk['beregnet']) !== null && $num($vk['bt12']) !== null ? $num($vk['bt12']) - $num($vk['beregnet']) : null;
+        echo $bAfv === null ? 'ønsket efter varmekurven' : 'BT12 ligger ' . h($f(abs($bAfv), 1, '°C')) . ($bAfv >= 0 ? ' over' : ' under'); ?></div><?= $vm('beregnet') ?></div>
       <div class="tile" title="<?= h($nm($vk['bt3'])) ?>"><div class="label">Retur (BT3)</div><div class="value"><?= h($val($vk['bt3'])) ?></div><div class="sub">vandet tilbage fra varmesystemet</div><?= $vm('bt3') ?></div>
       <div class="tile"><div class="label">BT12 − BT3</div><div class="value"><?= h($f($diff, 1, '°C')) ?></div><div class="sub">forskel fremløb/retur</div><?= $vm('diff') ?></div>
       <div class="tile"><div class="label">Varmeeffekt (beregnet)</div><div class="value"><?= h($f($kwNu, 1, 'kW')) ?></div><div class="sub">flow × temperaturforskel</div><?= $vm('kw') ?></div>
@@ -605,7 +608,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <h3 style="margin:0">Fremløb og retur</h3>
       <span class="ranges" role="group" aria-label="Visning" style="margin:0">
         <button type="button" data-vview="diff" class="on">BT12 − BT3</button>
-        <button type="button" data-vview="temps">BT12 og BT3</button>
+        <button type="button" data-vview="temps">BT12, BT3 og beregnet</button>
       </span>
     </div>
     <p class="hint">Stor temperaturforskel: lavt flow i forhold til varmeeffekten. Meget lille forskel: højt flow eller lav varmeeffekt.
@@ -644,10 +647,12 @@ if (del_noegle() !== null) { ob_start('del_links'); }
         <tr><td>Stor temperaturforskel</td><td>Lav gennemstrømning i forhold til varmeeffekten</td></tr>
         <tr><td>Meget lille temperaturforskel</td><td>Høj gennemstrømning eller lav varmeeffekt</td></tr>
         <tr><td>Flow falder over flere dage</td><td>Mulig tilstopning eller ændring i hydraulikken (fx lukkede gulvvarmekredse)</td></tr>
+        <tr><td>BT12 ligger tydeligt under beregnet fremløb i længere tid</td><td>Pumpen kan ikke nå det fremløb, varmekurven beder om (fx stor varmeafgivelse, lavt flow eller begrænset kompressoreffekt)</td></tr>
+        <tr><td>Beregnet fremløb højere end nødvendigt</td><td>Varmekurven/forskydningen er sat højt – sænkes den, stiger COP typisk</td></tr>
         <tr><td>Gradminutter falder trods kompressordrift</td><td>Varmeunderskuddet vokser – anlægget leverer ikke nok varme</td></tr>
       </tbody>
     </table></div>
-    <p class="hint">GP1: <?= h($nm($vk['gp1'])) ?> · Flow: <?= h($nm($vk['flow'])) ?> · BT12: <?= h($nm($vk['bt12'])) ?> · BT3: <?= h($nm($vk['bt3'])) ?>
+    <p class="hint">GP1: <?= h($nm($vk['gp1'])) ?> · Flow: <?= h($nm($vk['flow'])) ?> · BT12: <?= h($nm($vk['bt12'])) ?> · BT3: <?= h($nm($vk['bt3'])) ?> · Beregnet fremløb: <?= h($nm($vk['beregnet'])) ?>
       · Gradminutter: <?= h($nm($vk['dm'])) ?> · Kompressor: <?= h($nm($vk['hz'])) ?> · Drift: <?= h($nm($vk['prio'])) ?>.
       <?php if (!offentlig()): ?>Vælg selv under <a href="?side=indstillinger">Indstillinger</a>.<?php endif; ?></p>
   </section>

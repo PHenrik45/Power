@@ -668,7 +668,7 @@
     var box = document.getElementById('varmekreds');
     if (!box) return;
     var ids = {};
-    ['gp1', 'bt12', 'bt3', 'flow', 'hz', 'dm', 'prio'].forEach(function (k) { ids[k] = +box.dataset[k] || 0; });
+    ['gp1', 'bt12', 'bt3', 'beregnet', 'flow', 'hz', 'dm', 'prio'].forEach(function (k) { ids[k] = +box.dataset[k] || 0; });
     var flowFaktor = +box.dataset.flowFaktor || 1;
     var range = '24h', view = 'diff', data = null;
     try { view = sessionStorage.getItem('vp-vk-view') || 'diff'; range = sessionStorage.getItem('vp-vk-range') || '24h'; } catch (e) {}
@@ -754,7 +754,8 @@
           options: opts('°C', null, 0, 6) };
       } else {
         cfg = { type: 'line', plugins: [varmtvandPlugin],
-          data: { datasets: [line('BT12 fremløb', series(ids.bt12), '#e8743b', '°C'), line('BT3 retur', series(ids.bt3), '#2a78d6', '°C')] },
+          data: { datasets: [line('BT12 fremløb', series(ids.bt12), '#e8743b', '°C'), line('BT3 retur', series(ids.bt3), '#2a78d6', '°C')]
+            .concat(ids.beregnet ? [Object.assign(line('Beregnet fremløb', series(ids.beregnet), '#1ea672', '°C'), { borderDash: [6, 4] })] : []) },
           options: opts('°C', null) };
       }
       c._chart = makeChart(c, 'varmekreds:' + view, cfg);
@@ -803,7 +804,7 @@
     }
 
     function load() {
-      var all = [ids.gp1, ids.flow, ids.bt12, ids.bt3, ids.dm, ids.hz, ids.prio].filter(Boolean).join(',');
+      var all = [ids.gp1, ids.flow, ids.bt12, ids.bt3, ids.beregnet, ids.dm, ids.hz, ids.prio].filter(Boolean).join(',');
       fetch('api.php?ids=' + all + '&range=' + range, { credentials: 'same-origin' })
         .then(function (r) { return r.json(); })
         .then(function (j) { data = j; drawGp1(); drawTemp(); drawDm(); })
