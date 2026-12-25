@@ -37,14 +37,16 @@
       var words = filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
       var only = onlySel && onlySel.checked;
       var shown = 0;
+      var kf = kolFiltre();
       rows.forEach(function (tr) {
         var text = tr.dataset.search || (tr.dataset.search = Array.prototype.slice.call(tr.children, 1)
           .map(function (td) { return td.textContent; }).join(' ').toLowerCase());
-        var ok = words.every(function (w) { return text.indexOf(w) !== -1; }) && (!only || tr.classList.contains('selected'));
+        var ok = words.every(function (w) { return text.indexOf(w) !== -1; }) && (!only || tr.classList.contains('selected'))
+          && kf.every(function (f) { return f(tr); });
         tr.style.display = ok ? '' : 'none';
         if (ok) shown++;
       });
-      if (countEl) countEl.textContent = (words.length || only) ? shown + ' af ' + rows.length + ' parametre' : rows.length + ' parametre';
+      if (countEl) countEl.textContent = (words.length || only || kf.length) ? shown + ' af ' + rows.length + ' parametre' : rows.length + ' parametre';
       // Ved søgning: hop ned til listen, så resultaterne kan ses
       if (words.length && document.activeElement === filter) {
         var tbl = document.getElementById('params');
@@ -52,6 +54,68 @@
         if (top > window.innerHeight * 0.6 || top < 0) tbl.scrollIntoView({ block: 'start', behavior: 'smooth' });
       }
     };
+    // Filter pr. kolonne (thead, anden række). Værdi: tekst eller sammenligning som >20, <0, =5, >=1
+    function kolFiltre() {
+      var ud = [];
+      document.querySelectorAll('#params [data-kolf]').forEach(function (el) {
+        var k = +el.dataset.kolf, v = el.value.trim().toLowerCase();
+        if (!v) return;
+        if (k === 0) { ud.push(function (tr) { return tr.classList.contains('selected') === (v === 'ja'); }); return; }
+        var m = k === 4 && v.match(/^(>=|<=|>|<|=)\s*(-?[\d.,]+)$/);
+        if (m) {
+          var tal = parseFloat(m[2].replace(',', '.'));
+          ud.push(function (tr) {
+            var t = tr.children[4].dataset.tal;
+            if (t === undefined) return false;
+            t = +t;
+            return m[1] === '>' ? t > tal : m[1] === '<' ? t < tal : m[1] === '>=' ? t >= tal : m[1] === '<=' ? t <= tal : t === tal;
+          });
+          return;
+        }
+        var ord = v.split(/\s+/);
+        ud.push(function (tr) {
+          var t = tr.children[k].textContent.toLowerCase();
+          return ord.every(function (w) { return t.indexOf(w) !== -1; });
+        });
+      });
+      return ud;
+    }
+    document.querySelectorAll('#params [data-kolf]').forEach(function (el) {
+      el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', applyFilter);
+    });
+
+    // Sortering: klik på en kolonneoverskrift (igen for omvendt rækkefølge)
+    var tbody = document.querySelector('#params tbody');
+    var sortKol = null, sortRet = 1;
+    function sortNoegle(tr, k) {
+      var td = tr.children[k];
+      if (k === 0) return tr.classList.contains('selected') ? 0 : 1;
+      if (k === 1) return +td.textContent;
+      if (k === 4) return td.dataset.tal !== undefined ? +td.dataset.tal : null;
+      return td.textContent.trim().toLowerCase();
+    }
+    document.querySelectorAll('#params [data-kol]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var k = +btn.dataset.kol;
+        sortRet = sortKol === k ? -sortRet : 1;
+        sortKol = k;
+        rows.sort(function (a, b) {
+          var x = sortNoegle(a, k), y = sortNoegle(b, k);
+          if (x === null && y === null) return 0;
+          if (x === null) return 1;             // tomme værdier altid nederst
+          if (y === null) return -1;
+          var r = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'da', { numeric: true });
+          return r * sortRet || (+a.children[1].textContent - +b.children[1].textContent);
+        });
+        rows.forEach(function (tr) { tbody.appendChild(tr); });
+        document.querySelectorAll('#params [data-kol]').forEach(function (b) {
+          var on = b === btn;
+          b.parentNode.setAttribute('aria-sort', on ? (sortRet > 0 ? 'ascending' : 'descending') : 'none');
+          b.querySelector('.pil').textContent = on ? (sortRet > 0 ? '▲' : '▼') : '↕';
+        });
+      });
+    });
+
     filter.addEventListener('keydown', function (e) { if (e.key === 'Escape') { filter.value = ''; applyFilter(); } });
     filter.addEventListener('input', applyFilter);
     if (onlySel) onlySel.addEventListener('change', applyFilter);

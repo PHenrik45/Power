@@ -313,3 +313,11 @@ a.valg.on { background: var(--accent); border-color: var(--accent); color: #fff;
 
 /* Egne tal til sammenligning, når en anden husstand vises */
 .tile .sub.mine { margin-top: 6px; padding-top: 4px; border-top: 1px dashed var(--grid); color: var(--accent); font-weight: 600; }
+
+/* Alle parametre: sortering og filter pr. kolonne */
+#params thead .kol-sort button { font: inherit; font-weight: 600; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; white-space: nowrap; text-transform: inherit; letter-spacing: inherit; }
+#params thead .kol-sort .pil { color: var(--muted); font-size: 11px; }
+#params thead .kol-sort th[aria-sort="ascending"] .pil, #params thead .kol-sort th[aria-sort="descending"] .pil { color: var(--accent); }
+#params thead .kol-filter th { padding-top: 0; }
+#params thead .kol-filter input, #params thead .kol-filter select { font: inherit; font-size: 13px; width: 100%; min-width: 4.5em; box-sizing: border-box;
+  padding: 4px 6px; border: 1px solid var(--grid); border-radius: 6px; background: var(--card); color: var(--text); text-transform: none; font-weight: 400; }

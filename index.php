@@ -593,7 +593,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
         $bAfv = $num($vk['beregnet']) !== null && $num($vk['bt12']) !== null ? $num($vk['bt12']) - $num($vk['beregnet']) : null;
         echo $bAfv === null ? 'ønsket efter varmekurven' : 'BT12 ligger ' . h($f(abs($bAfv), 1, '°C')) . ($bAfv >= 0 ? ' over' : ' under'); ?></div><?= $vm('beregnet') ?></div>
       <?php if ($vk['kurve'] !== null || $vk['offset'] !== null || (($vkMin['kurve'] ?? '– / –') !== '– / –')): ?>
-      <div class="tile" title="<?= h($nm($vk['kurve'])) ?> · <?= h($nm($vk['offset'])) ?>"><div class="label">Varmekurve / forskydning</div><div class="value"><?= h($val($vk['kurve'])) ?> / <?= h($val($vk['offset'])) ?></div><div class="sub">indstilling i pumpen</div><?= $vm('kurve') ?></div>
+      <div class="tile" title="<?= h($nm($vk['kurve'])) ?> · <?= h($nm($vk['offset'])) ?>"><div class="label">Varmekurve / forskydning</div><div class="value"><?= h($val($vk['kurve'])) ?> / <?= h($val($vk['offset'])) ?></div><div class="sub">id <?= $vk['kurve'] !== null ? (int)$vk['kurve'] : '–' ?> / <?= $vk['offset'] !== null ? (int)$vk['offset'] : '–' ?></div><?= $vm('kurve') ?></div>
       <?php endif; ?>
       <div class="tile" title="<?= h($nm($vk['bt3'])) ?>"><div class="label">Retur (BT3)</div><div class="value"><?= h($val($vk['bt3'])) ?></div><div class="sub">vandet tilbage fra varmesystemet</div><?= $vm('bt3') ?></div>
       <div class="tile"><div class="label">BT12 − BT3</div><div class="value"><?= h($f($diff, 1, '°C')) ?></div><div class="sub">forskel fremløb/retur</div><?= $vm('diff') ?></div>
@@ -1151,7 +1151,21 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     </div>
     <div class="tablewrap">
     <table id="params">
-      <thead><tr><th>I nøgletal</th><th>Id</th><th>Navn</th><th>Kategori</th><th>Værdi</th><th>Sektion</th></tr></thead>
+      <thead>
+        <tr class="kol-sort">
+          <?php foreach (['I nøgletal', 'Id', 'Navn', 'Kategori', 'Værdi', 'Sektion'] as $ki => $kn): ?>
+            <th aria-sort="none"><button type="button" data-kol="<?= $ki ?>" title="Sortér efter <?= h(mb_strtolower($kn)) ?>"><?= h($kn) ?> <span class="pil" aria-hidden="true">↕</span></button></th>
+          <?php endforeach; ?>
+        </tr>
+        <tr class="kol-filter">
+          <th><select data-kolf="0" aria-label="Filtrér: i nøgletal"><option value="">Alle</option><option value="ja">Valgte</option><option value="nej">Ikke valgte</option></select></th>
+          <th><input type="search" data-kolf="1" placeholder="fx 470" aria-label="Filtrér på id"></th>
+          <th><input type="search" data-kolf="2" placeholder="Filtrér navn" aria-label="Filtrér på navn"></th>
+          <th><input type="search" data-kolf="3" placeholder="Filtrér" aria-label="Filtrér på kategori"></th>
+          <th><input type="search" data-kolf="4" placeholder="fx &gt;20" aria-label="Filtrér på værdi – tekst eller &gt;, &lt;, = tal"></th>
+          <th><input type="search" data-kolf="5" placeholder="Filtrér" aria-label="Filtrér på sektion"></th>
+        </tr>
+      </thead>
       <tbody>
       <?php
       $where = [];
@@ -1166,7 +1180,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
           <td class="num"><?= (int)$id ?></td>
           <td><?= h($p['name']) ?><?= $p['writable'] ? ' <span class="tag">indstilling</span>' : '' ?></td>
           <td><?= h($p['category']) ?></td>
-          <td class="num"><?= h(point_display($p)) ?></td>
+          <td class="num"<?= $p['value'] !== null ? ' data-tal="' . h((string)(float)$p['value']) . '"' : '' ?>><?= h(point_display($p)) ?></td>
           <td><?= h(implode(', ', $where[$id] ?? [])) ?></td>
         </tr>
       <?php endforeach; ?>
