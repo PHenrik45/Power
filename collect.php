@@ -117,7 +117,7 @@ function collect_one(MyUplink $api, bool $fast, bool $forcePrices): string
                 foreach ($api->points($deviceId, $spoerg) as $p) {
                     $id = (int)($p['parameterId'] ?? 0);
                     $navn = (string)($p['parameterName'] ?? '');
-                    $kurve = preg_match('/kurve|curve/iu', $navn) && !preg_match('/min|max|køl|cool/iu', $navn);
+                    $kurve = preg_match('/kurve|curve/iu', $navn) && !preg_match('/min|max|køl|cool|forskyd|offset|shift/iu', $navn);
                     if ($id === 0 || in_array($id, $kendte, true) || !(in_array($id, [47007, 47011], true) || in_array($id, $husk, true) || $kurve)) {
                         continue;
                     }
