@@ -1506,6 +1506,14 @@ function power_kwh_hourly(int $id, array $points, int $from, int $to): array
  * Id'er til varmekreds-siden – fra Indstillinger eller efter navn.
  * gp1, bt12, bt3, flow (l/min), hz (kompressorfrekvens), dm (gradminutter), prio (driftsprioritering).
  */
+/** Kandidat-id'er for pumpens indstillinger for klimasystem 1, i prioriteret rækkefølge. */
+const PUMPE_INDSTILLINGER = [
+    'kurve'       => [47007, 40027, 26],
+    'offset'      => [47011, 40031, 30],
+    'min_fremlob' => [47015, 40035, 34],
+    'max_fremlob' => [47019, 40039, 38],
+];
+
 function heating_circuit_ids(array $points): array
 {
     $navn = fn(int $id) => str_replace("\u{AD}", '', (string)$points[$id]['name']);
@@ -1529,25 +1537,20 @@ function heating_circuit_ids(array $points): array
         return $ids[0] ?? null;
     };
     $ingen = fn($id) => 0;
-    $indstilling = function (string $cfgKey, string $re, string $skip, int $kendt, float $min, float $max) use ($points, $navn): ?int {
+    // Pumpeindstillinger: kun kendte kandidat-id'er (i prioriteret rækkefølge) med en realistisk værdi –
+    // eller det id, brugeren selv har valgt under Indstillinger. Ingen gæt ud fra navne (det gav forkerte parametre).
+    $indstilling = function (string $cfgKey, array $kandidater, float $min, float $max) use ($points): ?int {
         $c = opt_id($cfgKey);
         if ($c !== '' && isset($points[(int)$c])) {
             return (int)$c;
         }
-        $ids = [];
-        foreach ($points as $id => $p) {
-            $v = $p['value'];
-            if ($v === null || (float)$v < $min || (float)$v > $max) {
-                continue;
-            }
-            if ((int)$id === $kendt || (preg_match($re, $navn((int)$id)) && !preg_match($skip, $navn((int)$id)))) {
-                $ids[] = (int)$id;
+        foreach ($kandidater as $id) {
+            $v = $points[$id]['value'] ?? null;
+            if ($v !== null && (float)$v >= $min && (float)$v <= $max) {
+                return $id;
             }
         }
-        // kendt id først, derefter klimasystem 1
-        usort($ids, fn($a, $b) => [(int)($a !== $kendt), (int)!preg_match('/\b(1|S1)\b|system 1/iu', $navn($a)), $a]
-            <=> [(int)($b !== $kendt), (int)!preg_match('/\b(1|S1)\b|system 1/iu', $navn($b)), $b]);
-        return $ids[0] ?? null;
+        return null;
     };
     $ids = [
         // foretræk den faktiske hastighed (måles hver gang) frem for status/indstilling
@@ -1556,9 +1559,10 @@ function heating_circuit_ids(array $points): array
         'bt12' => $pick('bt12_id', '/\bBT12\b/u', ['°C'], $ingen),
         'bt3'  => $pick('bt3_id', '/\bBT3\b/u', ['°C'], $ingen),
         // indstillinger: varmekurve (NIBE 0–15) og forskydning (−10…10); kun værdier i det interval kan vælges
-        'kurve' => $indstilling('kurve_id', '/kurve|curve|hældning|slope/iu', '/køl|cool|min|max|egen|own|forskyd|offset|shift/iu', 47007, 0, 15),
-        'offset' => $indstilling('offset_id', '/forskydning|offset/iu',
-            '/køl|cool|varmtvand|hot water|\bvv\b|rum|room|ventil|tid\b|time|grader|degree|pool|solar|sol\b|pris|price/iu', 47011, -10, 10),
+        'kurve'      => $indstilling('kurve_id', PUMPE_INDSTILLINGER['kurve'], 0, 15),
+        'offset'     => $indstilling('offset_id', PUMPE_INDSTILLINGER['offset'], -10, 10),
+        'min_fremlob' => $indstilling('min_fremlob_id', PUMPE_INDSTILLINGER['min_fremlob'], 5, 80),
+        'max_fremlob' => $indstilling('max_fremlob_id', PUMPE_INDSTILLINGER['max_fremlob'], 5, 80),
         // beregnet (ønsket) fremløb efter varmekurven – klimasystem 1 foretrækkes, køling udelades
         'beregnet' => $pick('beregnet_id', '/beregnet\s+fremløb|calculated\s+(supply|flow)/iu', ['°C'],
             fn($id) => (int)!preg_match('/\b(1|S1)\b|system 1/iu', $navn($id)), false, '/køl|cool/iu'),

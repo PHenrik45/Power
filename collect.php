@@ -106,7 +106,8 @@ function collect_one(MyUplink $api, bool $fast, bool $forcePrices): string
         // valgt selv under Indstillinger: hentes altid
         $valgt = array_map('intval', array_filter([opt_id('kurve_id'), opt_id('offset_id')], 'ctype_digit'));
         $husk = array_values(array_unique(array_merge($husk, $valgt)));
-        $spoerg = array_values(array_diff(array_unique(array_merge([47007, 47011], $husk)), $kendte));
+        $faste = array_merge(...array_values(PUMPE_INDSTILLINGER));
+        $spoerg = array_values(array_diff(array_unique(array_merge($faste, $husk)), $kendte));
         $erKurve = fn(string $n) => preg_match('/kurve|curve|hældning|slope/iu', $n) && !preg_match('/min|max|køl|cool|forskyd|offset|shift/iu', $n);
         $harKurve = (bool)array_filter($points, fn($p) => $erKurve((string)($p['parameterName'] ?? '')));
         $sonde = !$harKurve && time() - (int)meta_get('kurve_sonde3') > 7 * 86400;
@@ -139,7 +140,7 @@ function collect_one(MyUplink $api, bool $fast, bool $forcePrices): string
                     $navn = (string)($p['parameterName'] ?? '');
                     // kurve og forskydning (også dem, der ikke vælges automatisk, så de kan ses under Alle parametre)
                     $kurve = $erKurve($navn) || (preg_match('/forskydning|offset/iu', $navn) && !preg_match('/køl|cool|varmtvand|hot water|ventil/iu', $navn));
-                    if ($id === 0 || in_array($id, $kendte, true) || !(in_array($id, [47007, 47011], true) || in_array($id, $husk, true) || $kurve)) {
+                    if ($id === 0 || in_array($id, $kendte, true) || !(in_array($id, $faste, true) || in_array($id, $husk, true) || $kurve)) {
                         continue;
                     }
                     $points[] = $p;
