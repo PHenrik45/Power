@@ -138,6 +138,13 @@ if ($side === 'administration') {
             header('Location: ?side=indstillinger#deling');
             exit;
         }
+        if ($handling === 'kurve_diag') {
+            meta_set('kurve_diag_nu', '1', Nummer::egen());
+            meta_set('kurve_diag', '[]', Nummer::egen());
+            $_SESSION['vp_besked'] = ['ok' => true, 'tekst' => 'Testen køres ved næste opsamling (inden for 10 minutter). Genindlæs siden bagefter.'];
+            header('Location: ?side=indstillinger#diagnose');
+            exit;
+        }
         if ($handling === 'gulv_noegle' || $handling === 'gulv_slet') {
             try {
                 if ($handling === 'gulv_noegle') {
@@ -451,6 +458,34 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     <?php endforeach; ?>
     <p><button type="submit">Gem</button></p>
   </form>
+
+  <?php $diag = json_decode((string)meta_get('kurve_diag', Nummer::egen()), true) ?: []; ?>
+  <section class="card" id="diagnose">
+    <h2>myUplink-diagnose: ekstra parametre</h2>
+    <p class="hint">Varmekurve, forskydning og min./maks. fremløb er ikke altid med i myUplinks almindelige liste, så de hentes direkte på id
+      (<?= h(implode(', ', array_merge(...array_values(PUMPE_INDSTILLINGER)))) ?><?php $eg = array_filter([opt_id('kurve_id'), opt_id('offset_id'), opt_id('min_fremlob_id'), opt_id('max_fremlob_id')]); echo $eg ? ' + dine egne: ' . h(implode(', ', $eg)) : ''; ?>).
+      Her ses hvad myUplink svarede. <em>Testen</em> spørger efter hvert id for sig ved næste opsamling.</p>
+    <form method="post" action="?side=indstillinger#diagnose"><input type="hidden" name="handling" value="kurve_diag"><button type="submit">Test hentning af id'er</button>
+      <?= meta_get('kurve_diag_nu', Nummer::egen()) === '1' ? '<span class="hint"> – venter på næste opsamling …</span>' : '' ?></form>
+    <?php if ($diag): ?>
+    <div class="table-wrap"><table class="vk-tabel diag-tabel">
+      <thead><tr><th>Tid</th><th>Spurgt efter</th><th>Svar</th></tr></thead>
+      <tbody>
+      <?php foreach (array_reverse($diag) as $d): ?>
+        <tr>
+          <td><?= h(date('d-m H:i', (int)$d['t'])) ?></td>
+          <td><?= h((string)$d['ids']) ?></td>
+          <td><?php if (!$d['ok']): ?><span class="warn">Fejl: <?= h((string)$d['fejl']) ?></span>
+            <?php elseif (!$d['n']): ?><span class="warn">OK, men ingen parametre i svaret</span>
+            <?php else: ?><?= (int)$d['n'] ?> parametre: <?= h(implode(' · ', array_map(fn($x) => $x['id'] . ' ' . $x['navn'] . ' = ' . ($x['str'] !== '' ? $x['str'] : (string)$x['v']), $d['svar']))) ?><?php endif; ?></td>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table></div>
+    <?php else: ?>
+      <p class="hint">Ingen forespørgsler logget endnu.</p>
+    <?php endif; ?>
+  </section>
 
   <section class="card" id="udtraek">
     <h2>Dataudtræk (CSV)</h2>
