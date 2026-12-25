@@ -53,6 +53,8 @@ const INDSTILLING_FELTER = [
         'prio_id'            => ['Varmekreds: driftsprioritering', 'id', ''],
         'kurve_id'           => ['Varmekreds: varmekurve', 'id', ''],
         'offset_id'          => ['Varmekreds: forskydning', 'id', ''],
+        'min_fremlob_id'     => ['Varmekreds: min. fremløb', 'id', ''],
+        'max_fremlob_id'     => ['Varmekreds: maks. fremløb', 'id', ''],
         'hurtig_ids'         => ['Hurtig opsamling', 'ids', 'Ekstra parametre der hentes hvert minut'],
     ],
 ];
@@ -567,7 +569,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
             $ff = $v['flow'] !== null && isset($p[$v['flow']]) && $p[$v['flow']]['unit'] === 'l/h' ? 1 / 60 : 1.0;
             $fl = $num($v['flow']) !== null ? $num($v['flow']) * $ff : null;
             $d = $num($v['bt12']) !== null && $num($v['bt3']) !== null ? $num($v['bt12']) - $num($v['bt3']) : null;
-            return ['gp1' => $vl($v['gp1']), 'flow' => $f($fl, 1, 'l/min'), 'bt12' => $vl($v['bt12']), 'beregnet' => $vl($v['beregnet']), 'kurve' => $vl($v['kurve']) . ' / ' . $vl($v['offset']), 'bt3' => $vl($v['bt3']),
+            return ['gp1' => $vl($v['gp1']), 'flow' => $f($fl, 1, 'l/min'), 'bt12' => $vl($v['bt12']), 'beregnet' => $vl($v['beregnet']), 'kurve' => $vl($v['kurve']) . ' / ' . $vl($v['offset']), 'fremlob' => $vl($v['min_fremlob']) . ' / ' . $vl($v['max_fremlob']), 'bt3' => $vl($v['bt3']),
                 'diff' => $f($d, 1, '°C'), 'kw' => $f(kreds_effekt($fl, $d), 1, 'kW'), 'dm' => $vl($v['dm']), 'hz' => $vl($v['hz'])];
         });
     }
@@ -596,6 +598,9 @@ if (del_noegle() !== null) { ob_start('del_links'); }
         echo $bAfv === null ? 'ønsket efter varmekurven' : 'BT12 ligger ' . h($f(abs($bAfv), 1, '°C')) . ($bAfv >= 0 ? ' over' : ' under'); ?></div><?= $vm('beregnet') ?></div>
       <?php if ($vk['kurve'] !== null || $vk['offset'] !== null || (($vkMin['kurve'] ?? '– / –') !== '– / –')): ?>
       <div class="tile" title="<?= h($nm($vk['kurve'])) ?> · <?= h($nm($vk['offset'])) ?>"><div class="label">Varmekurve / forskydning</div><div class="value"><?= h($val($vk['kurve'])) ?> / <?= h($val($vk['offset'])) ?></div><div class="sub">Kurve: <?= h($nm($vk['kurve'])) ?><br>Forskydning: <?= h($nm($vk['offset'])) ?><?= offentlig() ? '' : '<br><a href="?side=indstillinger">Vælg selv id</a>' ?></div><?= $vm('kurve') ?></div>
+      <?php endif; ?>
+      <?php if ($vk['min_fremlob'] !== null || $vk['max_fremlob'] !== null || (($vkMin['fremlob'] ?? '– / –') !== '– / –')): ?>
+      <div class="tile"><div class="label">Min. / maks. fremløb</div><div class="value"><?= h($val($vk['min_fremlob'])) ?> / <?= h($val($vk['max_fremlob'])) ?></div><div class="sub">Min.: <?= h($nm($vk['min_fremlob'])) ?><br>Maks.: <?= h($nm($vk['max_fremlob'])) ?></div><?= $vm('fremlob') ?></div>
       <?php endif; ?>
       <div class="tile" title="<?= h($nm($vk['bt3'])) ?>"><div class="label">Retur (BT3)</div><div class="value"><?= h($val($vk['bt3'])) ?></div><div class="sub">vandet tilbage fra varmesystemet</div><?= $vm('bt3') ?></div>
       <div class="tile"><div class="label">BT12 − BT3</div><div class="value"><?= h($f($diff, 1, '°C')) ?></div><div class="sub">forskel fremløb/retur</div><?= $vm('diff') ?></div>
