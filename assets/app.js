@@ -1065,44 +1065,72 @@
   // --- Energieffektivitet: elforbrug (søjler) og COP for timen / løbende for dagen (linjer) ---
   function initEffektivitet() {
     var el = document.getElementById('eff-data'), canvas = document.getElementById('eff-chart');
-    if (!el || !canvas) return;
+    if (!el || !canvas) {   // ingen graf: fliserne er almindelige fliser
+      document.querySelectorAll('.effektivitet .tile.toggle').forEach(function (t) {
+        t.classList.remove('toggle'); t.removeAttribute('role'); t.removeAttribute('tabindex'); t.removeAttribute('aria-pressed'); t.removeAttribute('title');
+      });
+      return;
+    }
     var j = JSON.parse(el.textContent);
     var lab = j.timer.map(function (r) { return r.h + ''; });   // serverens lokale tid
     var sets = [
-      { type: 'bar', label: 'Elforbrug (kWh)', unit: 'kWh', data: j.timer.map(function (r) { return r.el; }),
+      { serie: 'el', type: 'bar', label: 'Elforbrug (kWh)', unit: 'kWh', data: j.timer.map(function (r) { return r.el; }),
         backgroundColor: '#2a78d655', borderColor: '#2a78d6', borderWidth: 1, yAxisID: 'kwh', order: 3 },
-      { type: 'bar', label: 'Afgivet varme (kWh)', unit: 'kWh', data: j.timer.map(function (r) { return r.varme; }),
-        backgroundColor: '#e8743b44', borderColor: '#e8743b', borderWidth: 1, yAxisID: 'kwh', order: 4, hidden: true },
-      { type: 'line', label: 'COP for timen', unit: '', data: j.timer.map(function (r) { return r.cop; }),
+      { serie: 'varme', type: 'bar', label: 'Afgivet varme (kWh)', unit: 'kWh', data: j.timer.map(function (r) { return r.varme; }),
+        backgroundColor: '#e8743b44', borderColor: '#e8743b', borderWidth: 1, yAxisID: 'kwh', order: 4 },
+      { serie: 'cop', type: 'line', label: 'COP for timen', unit: '', data: j.timer.map(function (r) { return r.cop; }),
         borderColor: '#a05fd1', backgroundColor: '#a05fd1', borderWidth: 1.5, pointRadius: 3, spanGaps: false, yAxisID: 'cop', order: 2 },
-      { type: 'line', label: 'COP for dagen (løbende)', unit: '', data: j.timer.map(function (r) { return r.cop_dag; }),
+      { serie: 'cop_dag', type: 'line', label: 'COP for dagen (løbende)', unit: '', data: j.timer.map(function (r) { return r.cop_dag; }),
         borderColor: '#1ea672', backgroundColor: '#1ea672', borderWidth: 3, pointRadius: 0, tension: 0.25, spanGaps: true, yAxisID: 'cop', order: 1 },
-      { type: 'line', label: 'Udetemperatur (°C)', unit: '°C', data: j.timer.map(function (r) { return r.ude; }),
-        borderColor: '#7a7f87', backgroundColor: '#7a7f87', borderWidth: 1.5, borderDash: [4, 3], pointRadius: 0, yAxisID: 'ude', order: 5, hidden: true },
+      { serie: 'ude', type: 'line', label: 'Udetemperatur (°C)', unit: '°C', data: j.timer.map(function (r) { return r.ude; }),
+        borderColor: '#7a7f87', backgroundColor: '#7a7f87', borderWidth: 1.5, borderDash: [4, 3], pointRadius: 0, yAxisID: 'ude', order: 5 },
     ];
     if (j.min) {
-      sets.push({ type: 'line', label: j.navn_min + ': COP for dagen', unit: '', data: j.min.map(function (r) { return r.cop_dag; }),
+      sets.push({ serie: 'cop_dag', type: 'line', label: j.navn_min + ': COP for dagen', unit: '', data: j.min.map(function (r) { return r.cop_dag; }),
         borderColor: '#e8743b', backgroundColor: '#e8743b', borderWidth: 2, borderDash: [6, 4], pointRadius: 0, tension: 0.25, spanGaps: true, yAxisID: 'cop', order: 1 });
     }
-    makeChart(canvas, 'effektivitet', {
+    // Fliserne styrer kurverne; valget huskes i browseren (standard: COP for dagen, COP for timen og elforbrug)
+    var std = { cop_dag: true, cop: true, el: true, varme: false, ude: false };
+    var vis = {};
+    Object.keys(std).forEach(function (k) {
+      var v = null;
+      try { v = localStorage.getItem('vp-eff:' + k); } catch (e) {}
+      vis[k] = v === null ? std[k] : v === '1';
+    });
+    sets.forEach(function (ds) { ds.hidden = !vis[ds.serie]; });
+    var chart = new Chart(canvas, {
       data: { labels: lab, datasets: sets },
       options: {
         responsive: true, maintainAspectRatio: false, animation: false,
         interaction: { mode: 'index', intersect: false },
         scales: {
           x: { grid: { display: false }, title: { display: true, text: 'Time' } },
-          kwh: { position: 'left', beginAtZero: true, title: { display: true, text: 'kWh' } },
-          cop: { position: 'right', beginAtZero: true, suggestedMax: 5, title: { display: true, text: 'COP' }, grid: { display: false } },
+          kwh: { position: 'left', display: 'auto', beginAtZero: true, title: { display: true, text: 'kWh' } },
+          cop: { position: 'right', display: 'auto', beginAtZero: true, suggestedMax: 5, title: { display: true, text: 'COP' }, grid: { display: false } },
           ude: { position: 'right', display: 'auto', title: { display: true, text: '°C' }, grid: { display: false } },
         },
         plugins: {
-          legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } },
+          legend: { display: false },
           tooltip: { callbacks: {
             title: function (c) { var h = +c[0].label; return h + '–' + (h + 1); },
-            label: function (c) { return c.parsed.y === null ? null : c.dataset.label + ': ' + fmt(c.parsed.y, c.dataset.unit === 'kWh' ? 'kWh' : c.dataset.unit); },
+            label: function (c) { return c.parsed.y === null ? null : c.dataset.label + ': ' + fmt(c.parsed.y, c.dataset.unit); },
           } },
         },
       },
+    });
+    document.querySelectorAll('.effektivitet .tile.toggle').forEach(function (t) {
+      var k = t.dataset.serie;
+      function vist() { t.classList.toggle('on', vis[k]); t.setAttribute('aria-pressed', vis[k] ? 'true' : 'false'); }
+      function skift() {
+        vis[k] = !vis[k];
+        try { localStorage.setItem('vp-eff:' + k, vis[k] ? '1' : '0'); } catch (e) {}
+        chart.data.datasets.forEach(function (ds, i) { if (ds.serie === k) chart.setDatasetVisibility(i, vis[k]); });
+        chart.update();
+        vist();
+      }
+      t.addEventListener('click', skift);
+      t.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); skift(); } });
+      vist();
     });
   }
 

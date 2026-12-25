@@ -856,17 +856,22 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <strong>COP for dagen</strong> er al varme ÷ al el fra midnat og frem til timen, så den viser, hvordan dagens samlede effektivitet udvikler sig.
       Timer med under 0,05 kWh el får ingen COP.</p>
     <div class="tiles">
-      <div class="tile"><div class="label">COP for dagen<?= $dato === $iDag ? ' (siden midnat)' : '' ?></div><div class="value"><?= $f($eff['cop'], 2) ?></div><?= $mm($effMin ? $f($effMin['cop'], 2) : null) ?></div>
-      <div class="tile"><div class="label">COP seneste hele time</div><div class="value"><?= $f($sen['cop'] ?? null, 2) ?></div>
+      <?php $tg = fn(string $k, string $c) => ' toggle" data-serie="' . $k . '" style="--c:' . $c . '" role="button" tabindex="0" aria-pressed="false" title="Tryk for at vise/skjule kurven'; ?>
+      <div class="tile<?= $tg('cop_dag', '#1ea672') ?>"><div class="label">COP for dagen<?= $dato === $iDag ? ' (siden midnat)' : '' ?></div><div class="value"><?= $f($eff['cop'], 2) ?></div><?= $mm($effMin ? $f($effMin['cop'], 2) : null) ?></div>
+      <div class="tile<?= $tg('cop', '#a05fd1') ?>"><div class="label">COP seneste hele time</div><div class="value"><?= $f($sen['cop'] ?? null, 2) ?></div>
         <div class="sub"><?= $sen ? h(date('H', $sen['t']) . '–' . date('H', $sen['t'] + 3600)) : '&nbsp;' ?></div><?= $mm($effMin ? $f($senMin['cop'] ?? null, 2) : null) ?></div>
-      <div class="tile"><div class="label">Elforbrug</div><div class="value"><?= $f($eff['el'], 2) ?> kWh</div><?= $mm($effMin ? $f($effMin['el'], 2) . ' kWh' : null) ?></div>
-      <div class="tile"><div class="label">Afgivet varme</div><div class="value"><?= $f($eff['varme'], 2) ?> kWh</div><?= $mm($effMin ? $f($effMin['varme'], 2) . ' kWh' : null) ?></div>
+      <div class="tile<?= $tg('el', '#2a78d6') ?>"><div class="label">Elforbrug</div><div class="value"><?= $f($eff['el'], 2) ?> kWh</div><?= $mm($effMin ? $f($effMin['el'], 2) . ' kWh' : null) ?></div>
+      <div class="tile<?= $tg('varme', '#e8743b') ?>"><div class="label">Afgivet varme</div><div class="value"><?= $f($eff['varme'], 2) ?> kWh</div><?= $mm($effMin ? $f($effMin['varme'], 2) . ' kWh' : null) ?></div>
+      <?php $udeV = array_filter(array_column($eff['timer'], 'ude'), fn($v) => $v !== null);
+            $udeM = $effMin ? array_filter(array_column($effMin['timer'], 'ude'), fn($v) => $v !== null) : []; ?>
+      <div class="tile<?= $tg('ude', '#7a7f87') ?>"><div class="label">Udetemperatur (gns.)</div><div class="value"><?= $udeV ? $f(array_sum($udeV) / count($udeV)) . ' °C' : '–' ?></div><?= $mm($effMin ? ($udeM ? $f(array_sum($udeM) / count($udeM)) . ' °C' : '–') : null) ?></div>
       <div class="tile"><div class="label">Timer: bedste / dårligste COP</div><div class="value"><?= $f($eff['bedste'], 1) ?> / <?= $f($eff['daarligste'], 1) ?></div><?= $mm($effMin ? $f($effMin['bedste'], 1) . ' / ' . $f($effMin['daarligste'], 1) : null) ?></div>
     </div>
     <?php if (!array_filter(array_column($eff['timer'], 'el'), fn($v) => $v !== null)): ?>
       <p class="hint">Der er ingen energidata for dagen.</p>
     <?php else: ?>
       <h3>COP og elforbrug time for time</h3>
+      <p class="hint">Tryk på fliserne ovenfor for at vise eller skjule kurverne – flere kan vises på én gang.</p>
       <div class="chart chart-hoej"><canvas id="eff-chart"></canvas></div>
       <div class="table-wrap"><table class="vk-tabel eff-tabel">
         <thead><tr><th>Time</th><th>El</th><th>Varme</th><th>COP timen</th><th>COP dagen</th><th>Ude</th></tr></thead>
