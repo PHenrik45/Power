@@ -132,6 +132,34 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
     $o[] = '<rect x="806" y="268" width="108" height="64" rx="8" class="info"/>';
     $tekst(860, 288, 'BT2 − BT3', 'lille');
     $tekst(860, 314, $tal($d23, 1, '°C'), 'vaerdi');
+    // Gulvvarme: hvor mange kredse (termostater) der varmer lige nu – kun når der er gulvvarmedata, som må ses
+    if (class_exists('Gulvvarme') && Gulvvarme::harData()) {
+        $rk = Gulvvarme::seneste();
+        if ($rk) {
+            $varmer = array_values(array_filter($rk, fn($r) => (int)$r['varme'] === 1));
+            $udg = Gulvvarme::udgange();
+            $roer = $roerVarm = [];
+            foreach ($rk as $r) {
+                foreach (Gulvvarme::fordelerFor((string)$r['navn'], $udg) as $f) {
+                    $roer[$f] = true;
+                    if ((int)$r['varme'] === 1) {
+                        $roerVarm[$f] = true;
+                    }
+                }
+            }
+            $nyeste = max(array_map(fn($r) => (int)$r['ts'], $rk));
+            $gammel = time() - $nyeste > 2 * 3600;
+            $titel = 'Varmer nu: ' . ($varmer ? implode(', ', array_map(fn($r) => (string)$r['navn'], $varmer)) : 'ingen')
+                . ' · data fra ' . date('d.m. H:i', $nyeste);
+            $o[] = '<g class="foeler"><title>' . $e($titel) . '</title><rect x="806" y="222" width="108" height="40" rx="8" class="info gulv"/>';
+            $tekst(860, 238, 'Gulvvarme' . ($gammel ? ' (' . date(date('Y-m-d', $nyeste) === date('Y-m-d') ? 'H:i' : 'd.m.', $nyeste) . ')' : ''), 'lille');
+            $tekst(860, 255, count($varmer) . ' af ' . count($rk) . ' varmer', 'gulv-tal');
+            $o[] = '</g>';
+            if ($roer) {
+                $tekst(860, 430, 'fordelerrør: ' . count($roerVarm) . ' af ' . count($roer) . ' varmer', 'lille');
+            }
+        }
+    }
     $tekst(860, 412, 'ønsket fremløb ' . $vis($vk['beregnet']), 'lille');
     // ude
     $o[] = '<rect x="12" y="290" width="150" height="64" rx="10" class="boks"/>';
