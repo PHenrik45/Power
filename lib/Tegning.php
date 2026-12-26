@@ -84,43 +84,42 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
     $tekst(330, 172, 'Kompressor', 'lille');
     $tekst(330, 126, $vis($vk['hz']), 'vaerdi');
     $o[] = '<rect x="400" y="80" width="40" height="170" rx="6" class="veksler"/>';
-    $tekst(420, 72, 'Kondensator', 'lille');
+    $tekst(412, 272, 'Kondensator', 'lille', 'end');
 
-    // --- vandside: fremløb fra kondensatoren ---
+    // --- vandside: fælles fremløb fra kondensatoren (BT12 → tilskud → BT2 → skifteventil) ---
+    // BT2 og BT3 sidder på den fælles del af kredsen (de følger med under varmtvand – set i data)
     $fremFarve = $varmeNu || $vv ? $VARM : $INAKTIV;
-    $linje('M 440 100 L 540 100', $fremFarve);
-    $foeler(480, 100, 'BT12', $vis($vk['bt12']), 32, 'Kondensator ud: ' . $navn($vk['bt12']));
-    // skifteventil
-    $o[] = '<path d="M 528 88 L 552 112 M 528 112 L 552 88" stroke="var(--text)" stroke-width="2"/><circle cx="540" cy="100" r="14" class="ventil"/>';
-    $tekst(540, 76, 'skifteventil', 'lille');
-    // varme-gren: tilskud → BT2 → huset
-    $linje('M 554 100 L 590 100', $varmeFarve);
-    $o[] = '<rect x="590" y="84" width="46" height="32" rx="5" class="komponent' . ($tilskudKw > 0 ? ' tilskud' : '') . '"/>';
-    $tekst(613, 104, '⚡', 'lille');
-    $tekst(613, 136, 'tilskud ' . $vis($id['tilskud']), 'lille');
-    $linje('M 636 100 L 780 100', $varmeFarve, 5, ' marker-end="url(#pil-' . ($varmeNu ? 'varm' : 'graa') . ')"');
-    $foeler(712, 100, 'BT2', $vis($vk['bt2']), -32, 'Fremløb til huset: ' . $navn($vk['bt2']));
+    $linje('M 440 100 L 626 100', $fremFarve);
+    $foeler(458, 100, 'BT12', $vis($vk['bt12']), -32, 'Kondensator ud: ' . $navn($vk['bt12']));
+    $o[] = '<rect x="478" y="84" width="44" height="32" rx="5" class="komponent' . ($tilskudKw > 0 ? ' tilskud' : '') . '"/>';
+    $tekst(500, 104, '⚡', 'lille');
+    $tekst(500, 136, 'tilskud ' . $vis($id['tilskud']), 'lille');
+    $foeler(558, 100, 'BT2', $vis($vk['bt2']), -32, 'Fremløb (fælles, før skifteventilen): ' . $navn($vk['bt2']));
     if ($d122 !== null) {
-        $tekst(613, 160, 'BT12 − BT2: ' . ($d122 > 0 ? '+' : '') . $tal($d122, 1, '°C'), 'lille');
+        $tekst(500, 160, 'BT12 − BT2: ' . ($d122 > 0 ? '+' : '') . $tal($d122, 1, '°C'), 'lille');
     }
+    // skifteventil
+    $o[] = '<path d="M 628 88 L 652 112 M 628 112 L 652 88" stroke="var(--text)" stroke-width="2"/><circle cx="640" cy="100" r="14" class="ventil"/>';
+    $tekst(640, 76, 'skifteventil', 'lille');
+    // varme-gren til huset
+    $linje('M 654 100 L 780 100', $varmeFarve, 5, ' marker-end="url(#pil-' . ($varmeNu ? 'varm' : 'graa') . ')"');
     // varmtvands-gren
-    $linje('M 540 114 L 540 190', $vvFarve, 5, ' marker-end="url(#pil-' . ($vv ? 'varm' : 'graa') . ')"');
-    $o[] = '<rect x="490" y="196" width="110" height="140" rx="40" class="beholder' . ($vv ? ' aktiv' : '') . '"/>';
-    $tekst(545, 232, 'Varmtvand', 'titel');
-    $tekst(545, 256, 'top BT7 ' . $vis($id['bt7']), 'lille');
-    $tekst(545, 276, 'BT6 ' . $vis($id['bt6']), 'lille');
-    $linje('M 545 336 L 545 390', $vvRetur);
+    $linje('M 640 114 L 640 190', $vvFarve, 5, ' marker-end="url(#pil-' . ($vv ? 'varm' : 'graa') . ')"');
+    $o[] = '<rect x="588" y="196" width="104" height="140" rx="40" class="beholder' . ($vv ? ' aktiv' : '') . '"/>';
+    $tekst(640, 232, 'Varmtvand', 'titel');
+    $tekst(640, 256, 'top BT7 ' . $vis($id['bt7']), 'lille');
+    $tekst(640, 276, 'BT6 ' . $vis($id['bt6']), 'lille');
+    $linje('M 640 336 L 640 390', $vvRetur);
     if ($vv) {
-        $tekst(545, 306, $koerer ? 'opvarmes nu' : 'varmtvand valgt', 'vv-tekst');
+        $tekst(640, 306, $koerer ? 'opvarmes nu' : 'varmtvand valgt', 'vv-tekst');
     }
 
-    // --- retur ---
-    // returen fra huset (grå under varmtvand) og den fælles retur fra beholderen/huset til kondensatoren
-    $linje('M 780 390 L 545 390', $returFarve, 5);
-    $linje('M 545 390 L 420 390 L 420 250', $varmeNu || $vv ? $KOLD : $INAKTIV, 5, ' marker-end="url(#pil-' . ($varmeNu || $vv ? 'kold' : 'graa') . ')"');
-    $foeler(720, 390, 'BT3', $vis($vk['bt3']), -32, 'Retur fra huset: ' . $navn($vk['bt3']));
+    // --- retur: husets retur (grå under varmtvand) løber sammen med beholderens; derefter fælles retur ---
+    $linje('M 780 390 L 640 390', $returFarve, 5);
+    $linje('M 640 390 L 420 390 L 420 250', $varmeNu || $vv ? $KOLD : $INAKTIV, 5, ' marker-end="url(#pil-' . ($varmeNu || $vv ? 'kold' : 'graa') . ')"');
+    $foeler(590, 390, 'BT3', $vis($vk['bt3']), 32, 'Retur (fælles, efter sammenløb med varmtvand): ' . $navn($vk['bt3']));
     $o[] = '<circle cx="470" cy="390" r="15" class="komponent' . ($koerer || $num($vk['gp1']) > 0 ? ' aktiv' : '') . '"/><path d="M 462 382 L 480 390 L 462 398 Z" fill="var(--text)"/>';
-    $tekst(470, 424, 'GP1 ' . $vis($vk['gp1']) . ($vk['modtryk'] !== null ? ' · modtryk ' . $vis($vk['modtryk']) : ''), 'lille');
+    $tekst(458, 424, 'GP1 ' . $vis($vk['gp1']) . ($vk['modtryk'] !== null ? ' · modtryk ' . $vis($vk['modtryk']) : ''), 'lille', 'end');
     $o[] = '<rect x="496" y="380" width="34" height="20" rx="4" class="komponent"/>';
     $tekst(513, 394, 'BF1', 'lille');
     $tekst(513, 368, 'flow ' . $tal($flowNu, 1, 'l/min'), 'lille');
@@ -135,7 +134,7 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
     $tekst(860, 170, 'rum BT50', 'lille');
     $tekst(860, 196, $vis($id['bt50']), 'vaerdi');
     $o[] = '<rect x="806" y="268" width="108" height="64" rx="8" class="info"/>';
-    $tekst(860, 288, 'BT2 − BT3', 'lille');
+    $tekst(860, 288, $vv ? 'BT2 − BT3 (beholder)' : 'BT2 − BT3', 'lille');
     $tekst(860, 314, $tal($d23, 1, '°C'), 'vaerdi');
     // Gulvvarme: hvor mange kredse (termostater) der varmer lige nu – kun når der er gulvvarmedata, som må ses
     if (class_exists('Gulvvarme') && Gulvvarme::harData()) {
