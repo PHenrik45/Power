@@ -19,6 +19,14 @@ final class Eksport
         'el_kwh'                 => 'Elforbrug i timen, kWh',
         'varme_kwh'              => 'Afgivet varme (varme + varmtvand) i timen, kWh',
         'cop'                    => 'varme_kwh ÷ el_kwh (tom ved under 0,05 kWh el)',
+        'varme_el_kwh'           => 'Elforbrug til varme (gulvvarme/rum) i timen, kWh',
+        'varme_prod_kwh'         => 'Afgivet varme til varme (gulvvarme/rum) i timen, kWh',
+        'cop_varme'              => 'COP for varme i timen',
+        'cop_varme_dag'          => 'COP for varme for dagen indtil nu (sum fra midnat til og med timen)',
+        'varmtvand_el_kwh'       => 'Elforbrug til varmtvand i timen, kWh (samlet − varme, hvis pumpen ikke logger det særskilt)',
+        'varmtvand_prod_kwh'     => 'Afgivet varme til varmtvand i timen, kWh',
+        'cop_varmtvand'          => 'COP for varmtvand i timen',
+        'cop_varmtvand_dag'      => 'COP for varmtvand for dagen indtil nu (sum fra midnat til og med timen)',
         'effekt_kw'              => 'Elektrisk effekt, gns. kW',
         'kompressor_hz'          => 'Kompressorfrekvens, gns. Hz (0 = stopper)',
         'kompressor_drift_t'     => 'Kompressorens driftstid i timen, timer (fra driftstidstæller)',
@@ -111,6 +119,32 @@ final class Eksport
                     if (isset($timer[$h])) {
                         $timer[$h][$kol] = round($kwh, 3);
                     }
+                }
+            }
+
+            // energi opdelt på varme og varmtvand, med løbende COP for dagen (nulstilles ved midnat)
+            $opdelt = energi_opdelt($points, $fra, $til);
+            foreach (['varme' => 'varme', 'vv' => 'varmtvand'] as $del => $navnDel) {
+                $sum = [0.0, 0.0];
+                $dag = null;
+                foreach (array_keys($timer) as $h) {
+                    if (date('Y-m-d', $h) !== $dag) {
+                        $dag = date('Y-m-d', $h);
+                        $sum = [0.0, 0.0];
+                    }
+                    $e = isset($opdelt[$del]['el'][$h]) ? (float)$opdelt[$del]['el'][$h] : null;
+                    $p = isset($opdelt[$del]['prod'][$h]) ? (float)$opdelt[$del]['prod'][$h] : null;
+                    if ($e === null && $p === null) {
+                        continue;
+                    }
+                    $timer[$h][$navnDel . '_el_kwh'] = $e === null ? null : round($e, 3);
+                    $timer[$h][$navnDel . '_prod_kwh'] = $p === null ? null : round($p, 3);
+                    $timer[$h]['cop_' . $navnDel] = $e !== null && $p !== null && $e >= 0.05 ? round($p / $e, 2) : null;
+                    if ($e !== null && $p !== null) {
+                        $sum[0] += $e;
+                        $sum[1] += $p;
+                    }
+                    $timer[$h]['cop_' . $navnDel . '_dag'] = $sum[0] >= 0.05 ? round($sum[1] / $sum[0], 2) : null;
                 }
             }
 
