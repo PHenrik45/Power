@@ -52,6 +52,7 @@ const INDSTILLING_FELTER = [
         'flow_id'            => ['Varmekreds: flow BF1', 'id', ''],
         'dm_id'              => ['Varmekreds: gradminutter', 'id', ''],
         'prio_id'            => ['Varmekreds: driftsprioritering', 'id', ''],
+        'modtryk_id'         => ['Varmekreds: modtryk GP1 (LIN-bus)', 'id', ''],
         'kurve_id'           => ['Varmekreds: varmekurve', 'id', ''],
         'offset_id'          => ['Varmekreds: forskydning', 'id', ''],
         'min_fremlob_id'     => ['Varmekreds: min. fremløb', 'id', ''],
@@ -611,7 +612,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
             $d = $num($v['bt12']) !== null && $num($v['bt3']) !== null ? $num($v['bt12']) - $num($v['bt3']) : null;
             $d23 = $num($v['bt2']) !== null && $num($v['bt3']) !== null ? $num($v['bt2']) - $num($v['bt3']) : null;
             $d122 = $num($v['bt12']) !== null && $num($v['bt2']) !== null ? $num($v['bt12']) - $num($v['bt2']) : null;
-            return ['bt2' => $vl($v['bt2']), 'd23' => $f($d23, 1, '°C'), 'd122' => ($d122 !== null && $d122 > 0 ? '+' : '') . $f($d122, 1, '°C'),'gp1' => $vl($v['gp1']), 'flow' => $f($fl, 1, 'l/min'), 'bt12' => $vl($v['bt12']), 'beregnet' => $vl($v['beregnet']), 'kurve' => $vl($v['kurve']) . ' / ' . $vl($v['offset']), 'fremlob' => $vl($v['min_fremlob']) . ' / ' . $vl($v['max_fremlob']), 'bt3' => $vl($v['bt3']),
+            return ['modtryk' => $vl($v['modtryk']), 'bt2' => $vl($v['bt2']), 'd23' => $f($d23, 1, '°C'), 'd122' => ($d122 !== null && $d122 > 0 ? '+' : '') . $f($d122, 1, '°C'),'gp1' => $vl($v['gp1']), 'flow' => $f($fl, 1, 'l/min'), 'bt12' => $vl($v['bt12']), 'beregnet' => $vl($v['beregnet']), 'kurve' => $vl($v['kurve']) . ' / ' . $vl($v['offset']), 'fremlob' => $vl($v['min_fremlob']) . ' / ' . $vl($v['max_fremlob']), 'bt3' => $vl($v['bt3']),
                 'diff' => $f($d, 1, '°C'), 'kw' => $f(kreds_effekt($fl, $d), 1, 'kW'), 'dm' => $vl($v['dm']), 'hz' => $vl($v['hz'])];
         });
     }
@@ -626,7 +627,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <button type="button" data-vrange="<?= $k ?>" class="<?= $k === '24h' ? 'on' : '' ?>"><?= $label ?></button>
     <?php endforeach; ?>
   </div>
-  <section class="card" id="varmekreds"<?php foreach (['gp1', 'bt2', 'bt12', 'bt3', 'beregnet', 'flow', 'hz', 'dm', 'prio'] as $k): ?> data-<?= $k ?>="<?= (int)$vk[$k] ?>"<?php endforeach; ?> data-prio-varme="<?= h((string)$vk['prio_varme']) ?>" data-flow-faktor="<?= h((string)$flowFaktor) ?>">
+  <section class="card" id="varmekreds"<?php foreach (['gp1', 'bt2', 'bt12', 'bt3', 'beregnet', 'flow', 'hz', 'dm', 'prio', 'modtryk'] as $k): ?> data-<?= $k ?>="<?= (int)$vk[$k] ?>"<?php endforeach; ?> data-modtryk-enhed="<?= h($vk['modtryk'] !== null ? (string)($points[$vk['modtryk']]['unit'] ?? '') : '') ?>" data-prio-varme="<?= h((string)$vk['prio_varme']) ?>" data-flow-faktor="<?= h((string)$flowFaktor) ?>">
     <h2>Varmekreds</h2>
     <p class="hint">Cirkulationspumpen GP1 regulerer selv sin hastighed efter anlæggets behov, så en høj hastighed (fx 80 %) er ikke i sig selv en fejl.
       Det vigtige er, hvor meget vand den får rundt (flowet) ved en given hastighed. Tallene vurderes kun, mens kompressoren kører på varme.</p>
@@ -637,6 +638,9 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     <div class="tiles">
       <div class="tile" title="<?= h($nm($vk['gp1'])) ?>"><div class="label">GP1 hastighed</div><div class="value"><?= h($val($vk['gp1'])) ?></div><div class="sub">reguleres automatisk</div><?= $vm('gp1') ?></div>
       <div class="tile" title="<?= h($nm($vk['flow'])) ?>"><div class="label">Flow (BF1)</div><div class="value"><?= h($f($flowNu, 1, 'l/min')) ?></div><div class="sub"><?= $prNu !== null ? h($f($prNu, 1)) . ' l/min pr. 10 % GP1' . ($ref !== null ? ' · normalt ' . h($f($ref, 1)) : '') : '&nbsp;' ?></div><?= $vm('flow') ?></div>
+      <?php if ($vk['modtryk'] !== null || ($vkMin['modtryk'] ?? '–') !== '–'): ?>
+      <div class="tile" title="<?= h($nm($vk['modtryk'])) ?>"><div class="label">Modtryk GP1</div><div class="value"><?= h($val($vk['modtryk'])) ?></div><div class="sub">pumpens målte modstand i kredsen</div><?= $vm('modtryk') ?></div>
+      <?php endif; ?>
       <div class="tile" title="<?= h($nm($vk['beregnet'])) ?>"><div class="label">Beregnet fremløb</div><div class="value"><?= h($val($vk['beregnet'])) ?></div><div class="sub"><?php
         $bRef = $vk['bt2'] ?? $vk['bt12'];   // pumpen styrer fremløbet (BT2) efter den beregnede værdi
         $bAfv = $num($vk['beregnet']) !== null && $num($bRef) !== null ? $num($bRef) - $num($vk['beregnet']) : null;
@@ -662,7 +666,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       Hold musen over (eller tryk på) en føler for at se, hvilken parameter den kommer fra.<?= viser_anden() ? ' Tegningen viser ' . h(husstand_beskrivelser()[nummer()] ?? 'den valgte husstand') . '.' : '' ?></p>
     <div class="vk-tegning-wrap"><?= varmekreds_tegning($points, $vk, $varmeNu, $flowNu) ?></div>
 
-    <h3>Pumpehastighed og flow</h3>
+    <h3>Pumpehastighed, flow og modtryk</h3>
     <p class="hint">Høj GP1 med lavt flow tyder på modstand i kredsen. Høj GP1 med stabilt højt flow betyder blot, at pumpen arbejder hårdt.
       Skraverede felter: varmtvandsproduktion.</p>
     <div class="chart"><canvas id="vk-gp1"></canvas></div>
@@ -719,6 +723,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <tbody>
         <tr><td>BT2 − BT3 (fremløb − retur)</td><td>Den rigtige ΔT over varmesystemet. Typisk 5–8 °C ved radiatorer og 3–5 °C ved gulvvarme; stor ΔT tyder på for lidt flow, lille ΔT på for meget flow eller lavt varmebehov</td></tr>
         <tr><td>BT12 − BT2</td><td>Normalt tæt på 0. BT2 tydeligt varmere end BT12: tilskud (elpatron) varmer vandet. BT2 tydeligt koldere: varmetab eller opblanding (fx skifteventil mod varmtvand)</td></tr>
+        <tr><td>Modtryk GP1 stiger over tid</td><td>Pumpen møder mere modstand ved samme hastighed – fx tilstoppet snavsfilter, luft i kredsen eller flere lukkede gulvvarmekredse/termostater</td></tr>
         <tr><td>Høj GP1 + lavt flow</td><td>Modstand eller begrænsning i vandkredsen (snavsfilter, luft, lukkede ventiler)</td></tr>
         <tr><td>Høj GP1 + stabilt højt flow</td><td>Pumpen arbejder hårdt, men der er ikke nødvendigvis en blokering</td></tr>
         <tr><td>Stor temperaturforskel</td><td>Lav gennemstrømning i forhold til varmeeffekten</td></tr>
