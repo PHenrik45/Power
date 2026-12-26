@@ -788,7 +788,7 @@
     var EFTERLOEB = 10 * 60 * 1000;
     function ikkeVarme() {
       var s = ids.prio && find(ids.prio), kode = box.dataset.prioVarme;
-      if (!s || kode === '' || kode === undefined || range === '1y' || range === '30d') return null;
+      if (!s || kode === '' || kode === undefined) return null;
       kode = +kode;
       var z = [], start = null;
       s.data.forEach(function (p) {
@@ -801,9 +801,12 @@
     function kunVarme(pts) {
       var z = ikkeVarme();
       if (!z || !z.length) return pts;
+      // 30 dage / 1 år: punkterne er timegennemsnit (tidsstempel = timens start) – hele timen skal være ren varme
+      var laengde = range === '30d' || range === '1y' ? 3600 * 1000 : 0;
+      var i = 0;   // punkter og perioder er sorteret efter tid: gå igennem dem samtidig
       return pts.map(function (p) {
-        for (var i = 0; i < z.length; i++) if (p[0] >= z[i][0] && p[0] < z[i][1]) return [p[0], null];
-        return p;
+        while (i < z.length && z[i][1] <= p[0]) i++;
+        return i < z.length && p[0] + laengde > z[i][0] ? [p[0], null] : p;
       });
     }
     function serieV(id) { return kunVarme(series(id)); }

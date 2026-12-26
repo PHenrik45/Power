@@ -168,7 +168,7 @@ final class Eksport
                     $txt = mb_strtolower(trim((string)($e['text'] ?? '')));
                     if (in_array($txt, ['varme', 'heat', 'heating'], true)) {
                         $koder[(string)(float)$e['value']] = 'drift_varme_min';
-                    } elseif (in_array($txt, ['varmtvand', 'hot water'], true)) {
+                    } elseif (in_array($txt, ['varmtvand', 'varmt vand', 'hot water'], true)) {
                         $koder[(string)(float)$e['value']] = 'drift_varmtvand_min';
                     }
                 }
