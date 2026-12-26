@@ -1133,12 +1133,20 @@
       { serie: 'ude', type: 'line', label: 'Udetemperatur (°C)', unit: '°C', data: j.timer.map(function (r) { return r.ude; }),
         borderColor: '#7a7f87', backgroundColor: '#7a7f87', borderWidth: 1.5, borderDash: [4, 3], pointRadius: 0, yAxisID: 'ude', order: 5 },
     ];
+    // COP for dagen opdelt på varme (gulv) og varmtvand – løbende fra midnat
+    [['varme', 'COP varme for dagen', '#d64545'], ['vv', 'COP varmtvand for dagen', '#2a9fb0']].forEach(function (d) {
+      if (!j.timer.some(function (r) { return r[d[0] + '_cop_dag'] !== null && r[d[0] + '_cop_dag'] !== undefined; })) return;
+      sets.push({ serie: 'cop_' + d[0], type: 'line', label: d[1], unit: '', data: j.timer.map(function (r) { return r[d[0] + '_cop_dag']; }),
+        borderColor: d[2], backgroundColor: d[2], borderWidth: 2.5, pointRadius: 0, tension: 0.25, spanGaps: true, yAxisID: 'cop', order: 1 });
+      if (j.min) sets.push({ serie: 'cop_' + d[0], type: 'line', label: j.navn_min + ': ' + d[1], unit: '', data: j.min.map(function (r) { return r[d[0] + '_cop_dag']; }),
+        borderColor: d[2], backgroundColor: d[2], borderWidth: 1.5, borderDash: [6, 4], pointRadius: 0, tension: 0.25, spanGaps: true, yAxisID: 'cop', order: 1 });
+    });
     if (j.min) {
       sets.push({ serie: 'cop_dag', type: 'line', label: j.navn_min + ': COP for dagen', unit: '', data: j.min.map(function (r) { return r.cop_dag; }),
         borderColor: '#e8743b', backgroundColor: '#e8743b', borderWidth: 2, borderDash: [6, 4], pointRadius: 0, tension: 0.25, spanGaps: true, yAxisID: 'cop', order: 1 });
     }
     // Fliserne styrer kurverne; valget huskes i browseren (standard: COP for dagen, COP for timen og elforbrug)
-    var std = { cop_dag: true, cop: true, el: true, varme: false, ude: false };
+    var std = { cop_dag: true, cop: true, el: true, varme: false, ude: false, cop_varme: true, cop_vv: true };
     var vis = {};
     Object.keys(std).forEach(function (k) {
       var v = null;

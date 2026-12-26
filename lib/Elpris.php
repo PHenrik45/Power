@@ -1644,9 +1644,24 @@ function effektivitet_dag(array $points, int $t0): array
             $ude[(int)$r['hour_ts']] = round((float)$r['avg_value'], 1);
         }
     }
+    $opdelt = energi_opdelt($points, $t0, $t1);
+    $sum = ['varme' => [0.0, 0.0], 'vv' => [0.0, 0.0]];   // [el, produceret]
     $timer = [];
     $sumEl = $sumVarme = 0.0;
     for ($h = $t0; $h < $t1 && $h <= time(); $h += 3600) {
+        $dele = [];
+        foreach ($opdelt as $k => $d) {
+            $de = isset($d['el'][$h]) ? (float)$d['el'][$h] : null;
+            $dp = isset($d['prod'][$h]) ? (float)$d['prod'][$h] : null;
+            if ($de !== null && $dp !== null) {
+                $sum[$k][0] += $de;
+                $sum[$k][1] += $dp;
+            }
+            $dele[$k . '_el'] = $de === null ? null : round($de, 3);
+            $dele[$k . '_prod'] = $dp === null ? null : round($dp, 3);
+            $dele[$k . '_cop'] = $de !== null && $dp !== null && $de >= 0.05 ? round($dp / $de, 2) : null;
+            $dele[$k . '_cop_dag'] = $sum[$k][0] >= 0.05 ? round($sum[$k][1] / $sum[$k][0], 2) : null;
+        }
         $e = isset($el[$h]) ? (float)$el[$h] : null;
         $v = isset($varme[$h]) ? (float)$varme[$h] : null;
         if ($e !== null && $v !== null) {
@@ -1658,7 +1673,7 @@ function effektivitet_dag(array $points, int $t0): array
             'cop' => $e !== null && $v !== null && $e >= 0.05 ? round($v / $e, 2) : null,
             'cop_dag' => $sumEl >= 0.05 ? round($sumVarme / $sumEl, 2) : null,
             'ude' => $ude[$h] ?? null,
-        ];
+        ] + $dele;
     }
     $med = array_values(array_filter($timer, fn($r) => $r['cop'] !== null));
     $hele = array_values(array_filter($med, fn($r) => $r['t'] + 3600 <= time()));   // kun afsluttede timer
@@ -1668,7 +1683,64 @@ function effektivitet_dag(array $points, int $t0): array
         'seneste' => $hele ? end($hele) : null,
         'bedste' => $med ? max(array_column($med, 'cop')) : null,
         'daarligste' => $med ? min(array_column($med, 'cop')) : null,
+        'dele' => array_map(fn($s) => ['el' => round($s[0], 2), 'prod' => round($s[1], 2),
+            'cop' => $s[0] >= 0.05 ? round($s[1] / $s[0], 2) : null], $sum),
+        'har_dele' => (bool)array_filter($sum, fn($s) => $s[0] > 0 || $s[1] > 0),
     ];
+}
+
+/**
+ * Energi pr. time opdelt på varme (gulvvarme/rum) og varmtvand: [del => ['el' => [h => kWh], 'prod' => [h => kWh]]].
+ * Pumpens energilog for "seneste time" bruges, hvis den findes for typen; ellers de samlede tællere.
+ * Mangler elforbruget til varmtvand, regnes det som samlet elforbrug minus elforbruget til varme.
+ */
+function energi_opdelt(array $points, int $t0, int $t1): array
+{
+    $type = function (int $id) use ($points): ?string {
+        $n = str_replace("\u{AD}", '', (string)$points[$id]['name']);
+        if (preg_match('/varmt ?vand|hot ?water|brugsvand/iu', $n)) {
+            return 'vv';
+        }
+        if (preg_match('/køl|cool|pool/iu', $n)) {
+            return null;
+        }
+        return preg_match('/varme|heating/iu', $n) ? 'varme' : null;
+    };
+    $del = fn(array $ids, string $t) => array_values(array_filter($ids, fn($id) => $type($id) === $t));
+    // samlede tællere for produceret energi pr. type
+    $taellere = [];
+    foreach ($points as $id => $p) {
+        if (in_array($p['unit'], ['kWh', 'MWh'], true) && !$p['writable']
+            && !preg_match('/seneste time|last hour|previous hour/iu', (string)$p['name'])
+            && preg_match('/produc|produkt|afgivet|leveret|delivered|generated/iu', (string)$p['name'])
+            && !preg_match('/forbrug|consum|used|brugt|tilført|supplied/iu', (string)$p['name'])) {
+            $taellere[] = (int)$id;
+        }
+    }
+    $ud = [];
+    foreach (['varme', 'vv'] as $t) {
+        $logP = $del(hourly_log_ids($points, 'prod'), $t);
+        $logE = $del(hourly_log_ids($points, 'use'), $t);
+        $ud[$t] = [
+            'prod' => $logP ? hourly_log_kwh($logP, $t0, $t1) : (($tl = $del($taellere, $t)) ? counter_deltas($tl, $points, $t0, $t1) : []),
+            'el' => $logE ? hourly_log_kwh($logE, $t0, $t1) : null,
+        ];
+    }
+    // elforbrug til varmtvand = samlet − varme, når pumpen ikke logger det særskilt
+    if ($ud['vv']['el'] === null && $ud['varme']['el'] !== null) {
+        // samlet elforbrug fra den akkumulerede tæller (energiloggen for "seneste time" dækker her kun varme)
+        $total = counter_deltas(consumption_ids($points), $points, $t0, $t1);
+        $ud['vv']['el'] = [];
+        foreach ($total as $h => $e) {
+            if (isset($ud['varme']['el'][$h])) {
+                $ud['vv']['el'][$h] = max(0.0, (float)$e - (float)$ud['varme']['el'][$h]);
+            }
+        }
+    }
+    foreach ($ud as &$d) {
+        $d['el'] ??= [];
+    }
+    return $ud;
 }
 
 /** Varmeeffekt ud fra flow og temperaturforskel (vand: 4,18 kJ/kg·K). */

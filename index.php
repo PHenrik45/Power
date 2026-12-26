@@ -907,7 +907,8 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     </form>
     <p class="hint">COP = afgivet varme (varme + varmtvand) ÷ elforbrug. <strong>COP for timen</strong> svinger meget – fx ved afrimning og varmtvand.
       <strong>COP for dagen</strong> er al varme ÷ al el fra midnat og frem til timen, så den viser, hvordan dagens samlede effektivitet udvikler sig.
-      Timer med under 0,05 kWh el får ingen COP.</p>
+      Timer med under 0,05 kWh el får ingen COP.
+      <?php if ($eff['har_dele']): ?><strong>COP varme</strong> og <strong>COP varmtvand</strong> er dagens COP for hver del for sig, ud fra pumpens egen opdeling af energien.<?php endif; ?></p>
     <div class="tiles">
       <?php $tg = fn(string $k, string $c) => ' toggle" data-serie="' . $k . '" style="--c:' . $c . '" role="button" tabindex="0" aria-pressed="false" title="Tryk for at vise/skjule kurven'; ?>
       <div class="tile<?= $tg('cop_dag', '#1ea672') ?>"><div class="label">COP for dagen<?= $dato === $iDag ? ' (siden midnat)' : '' ?></div><div class="value"><?= $f($eff['cop'], 2) ?></div><?= $mm($effMin ? $f($effMin['cop'], 2) : null) ?></div>
@@ -918,6 +919,12 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <?php $udeV = array_filter(array_column($eff['timer'], 'ude'), fn($v) => $v !== null);
             $udeM = $effMin ? array_filter(array_column($effMin['timer'], 'ude'), fn($v) => $v !== null) : []; ?>
       <div class="tile<?= $tg('ude', '#7a7f87') ?>"><div class="label">Udetemperatur (gns.)</div><div class="value"><?= $udeV ? $f(array_sum($udeV) / count($udeV)) . ' °C' : '–' ?></div><?= $mm($effMin ? ($udeM ? $f(array_sum($udeM) / count($udeM)) . ' °C' : '–') : null) ?></div>
+      <?php if ($eff['har_dele']):
+          foreach (['varme' => ['COP varme (gulv) for dagen', '#d64545', 'til varme'], 'vv' => ['COP varmtvand for dagen', '#2a9fb0', 'til varmtvand']] as $dk => [$dl, $dc, $dt]):
+            $dd = $eff['dele'][$dk]; $dm = $effMin['dele'][$dk] ?? null; ?>
+      <div class="tile<?= $tg('cop_' . $dk, $dc) ?>"><div class="label"><?= h($dl) ?></div><div class="value"><?= $f($dd['cop'], 2) ?></div>
+        <div class="sub"><?= $f($dd['prod'], 1) ?> kWh varme ÷ <?= $f($dd['el'], 1) ?> kWh el <?= h($dt) ?></div><?= $mm($effMin ? $f($dm['cop'] ?? null, 2) : null) ?></div>
+      <?php endforeach; endif; ?>
       <div class="tile"><div class="label">Timer: bedste / dårligste COP</div><div class="value"><?= $f($eff['bedste'], 1) ?> / <?= $f($eff['daarligste'], 1) ?></div><?= $mm($effMin ? $f($effMin['bedste'], 1) . ' / ' . $f($effMin['daarligste'], 1) : null) ?></div>
     </div>
     <?php if (!array_filter(array_column($eff['timer'], 'el'), fn($v) => $v !== null)): ?>
@@ -927,12 +934,12 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <p class="hint">Tryk på fliserne ovenfor for at vise eller skjule kurverne – flere kan vises på én gang.</p>
       <div class="chart chart-hoej"><canvas id="eff-chart"></canvas></div>
       <div class="table-wrap"><table class="vk-tabel eff-tabel">
-        <thead><tr><th>Time</th><th>El</th><th>Varme</th><th>COP timen</th><th>COP dagen</th><th>Ude</th></tr></thead>
+        <thead><tr><th>Time</th><th>El</th><th>Varme</th><th>COP timen</th><th>COP dagen</th><?php if ($eff['har_dele']): ?><th>COP varme dagen</th><th>COP varmtvand dagen</th><?php endif; ?><th>Ude</th></tr></thead>
         <tbody>
         <?php foreach (array_reverse($eff['timer']) as $r): ?>
           <tr><td><?= h(date('H', $r['t']) . '–' . date('H', $r['t'] + 3600)) ?></td>
             <td><?= $f($r['el'], 2) ?> kWh</td><td><?= $f($r['varme'], 2) ?> kWh</td>
-            <td><?= $f($r['cop'], 2) ?></td><td><strong><?= $f($r['cop_dag'], 2) ?></strong></td><td><?= $r['ude'] === null ? '–' : $f($r['ude']) . ' °C' ?></td></tr>
+            <td><?= $f($r['cop'], 2) ?></td><td><strong><?= $f($r['cop_dag'], 2) ?></strong></td><?php if ($eff['har_dele']): ?><td><?= $f($r['varme_cop_dag'], 2) ?></td><td><?= $f($r['vv_cop_dag'], 2) ?></td><?php endif; ?><td><?= $r['ude'] === null ? '–' : $f($r['ude']) . ' °C' ?></td></tr>
         <?php endforeach; ?>
         </tbody>
       </table></div>
