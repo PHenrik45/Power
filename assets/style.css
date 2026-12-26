@@ -350,3 +350,5 @@ a.valg.on { background: var(--accent); border-color: var(--accent); color: #fff;
 .vk-tegning .foeler-streg { stroke: var(--muted); stroke-width: 1; }
 .vk-tegning .foeler-boks { fill: var(--card); stroke: var(--muted); }
 .vk-tegning .foeler-navn { font-weight: 700; }
+.vk-tegning .info.gulv { stroke: #e8743b; }
+.vk-tegning .gulv-tal { font-weight: 600; font-size: 13px; }
