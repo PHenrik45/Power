@@ -581,6 +581,7 @@
   var energyCanvas = document.getElementById('energy-chart');
   if (energyCanvas) initEnergy(energyCanvas);
   initHistorik();
+  initTidsrejse();
   initEffektivitet();
   initGulvvarme();
   // Genindlæs siden hvert 5. minut, så kort og alarmer også opdateres
@@ -1173,6 +1174,44 @@
       t.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); skift(); } });
       vist();
     });
+  }
+
+  // --- Forside: spol tegningen tilbage i tid ---
+  function initTidsrejse() {
+    var box = document.querySelector('.tidsrejse'), s = document.getElementById('tegning-slider');
+    var wrap = document.getElementById('tegning-wrap'), lbl = document.getElementById('tegning-tid');
+    if (!box || !s || !wrap) return;
+    var t0 = +box.dataset.t0, live = box.dataset.live === '1', maks = +s.dataset.maks, timer = null, nr = 0;
+    var hh = function (m) { return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2); };
+    function erLive() { return live && +s.value >= maks; }
+    function tekst() { lbl.textContent = erLive() ? 'lige nu' : box.dataset.dag + ' kl. ' + hh(+s.value); }
+    function hent() {
+      var mit = ++nr;
+      wrap.classList.add('henter');
+      fetch('api.php?mode=tegning&t=' + (erLive() ? 0 : t0 + (+s.value) * 60), { credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { if (mit === nr && j.svg) wrap.innerHTML = j.svg; })
+        .catch(function () {})
+        .then(function () { if (mit === nr) wrap.classList.remove('henter'); });
+    }
+    s.addEventListener('input', function () {
+      if (+s.value > maks) s.value = maks;   // ingen fremtid
+      tekst();
+      clearTimeout(timer);
+      timer = setTimeout(hent, 250);
+    });
+    var liveKnap = document.getElementById('tegning-live');
+    if (liveKnap) liveKnap.addEventListener('click', function () { s.value = maks; tekst(); hent(); });
+    if (live) {
+      // live: opdatér hvert 5. minut, og lad slideren følge med tiden
+      setInterval(function () {
+        var var_live = erLive();
+        maks = Math.min(1440, Math.floor((Date.now() / 1000 - t0) / 60));
+        s.dataset.maks = maks;
+        if (var_live) { s.value = maks; hent(); }
+      }, 5 * 60 * 1000);
+    }
+    tekst();
   }
 
   function initHistorik() {
