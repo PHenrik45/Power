@@ -1035,10 +1035,18 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <?php if ($sValg === ''): ?>
       <div class="el-row el-extra">
         <span>COP <?= $f($r['cop'], 2) ?></span>
+        <?php if ($r['cop_dele']['varme'] !== null || $r['cop_dele']['vv'] !== null): ?>
+        <span>COP varme (gulv) <?= $f($r['cop_dele']['varme'], 2) ?></span>
+        <span>COP varmtvand <?= $f($r['cop_dele']['vv'], 2) ?></span>
+        <?php endif; ?>
         <?php if ($r['kr'] !== null): ?><span>Pris for el <?= $f($r['kr'], 2) ?> kr</span><?php endif; ?>
       </div>
       <?php else: ?>
       <div class="el-row el-extra"><span>COP</span><strong><?= $f($r['cop'], 2) ?></strong><?= $sc($sOk ? $f($sr['cop'], 2) : '–') ?></div>
+      <?php if ($r['cop_dele']['varme'] !== null || $r['cop_dele']['vv'] !== null): ?>
+      <div class="el-row el-extra"><span>COP varme (gulv)</span><strong><?= $f($r['cop_dele']['varme'], 2) ?></strong><?= $sc($sOk ? $f($sr['cop_dele']['varme'] ?? null, 2) : '–') ?></div>
+      <div class="el-row el-extra"><span>COP varmtvand</span><strong><?= $f($r['cop_dele']['vv'], 2) ?></strong><?= $sc($sOk ? $f($sr['cop_dele']['vv'] ?? null, 2) : '–') ?></div>
+      <?php endif; ?>
       <div class="el-row el-extra"><span>Pris for el</span><strong><?= $r['kr'] !== null ? $f($r['kr'], 2) . ' kr' : '–' ?></strong><?= $sc($sOk && $sr['kr'] !== null ? $f($sr['kr'], 2) . ' kr' . $pp($r['kr'], $sr['kr']) : '–') ?></div>
       <?php if ($sNoteHtml !== ''): ?><div class="el-note hint"><?= $sNoteHtml ?></div><?php endif; ?>
       <?php if ($sOk && $sValg === 'gns'): ?><div class="el-note hint">Gennemsnit af <?= (int)$sr['n'] ?> husstand<?= $sr['n'] === 1 ? '' : 'e' ?>.</div><?php endif; ?>
