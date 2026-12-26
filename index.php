@@ -6,6 +6,7 @@ require __DIR__ . '/lib/MyUplink.php';
 require __DIR__ . '/lib/Gulvvarme.php';
 require __DIR__ . '/lib/Admin.php';
 require __DIR__ . '/lib/Eksport.php';
+require __DIR__ . '/lib/Tegning.php';
 
 $side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'oversigt', 'historik', 'varmekreds', 'effektivitet', 'gulvvarme', 'indstillinger', 'temperaturer', 'ventilation'], true)
     || ($_GET['side'] ?? '') === 'administration' && er_admin() ? $_GET['side'] : 'energilog';
@@ -655,6 +656,11 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <div class="tile"><div class="label">Min. / maks. fremløb</div><div class="value"><?= h($val($vk['min_fremlob'])) ?> / <?= h($val($vk['max_fremlob'])) ?></div><div class="sub">Min.: <?= h($nm($vk['min_fremlob'])) ?><br>Maks.: <?= h($nm($vk['max_fremlob'])) ?></div><?= $vm('fremlob') ?></div>
       <?php endif; ?>
     </div>
+
+    <h3>Varmekredsen lige nu</h3>
+    <p class="hint">Forenklet tegning med de seneste målinger. Den aktive vej (varme eller varmtvand) er farvet: rød = varmt fremløb, blå = retur, lilla = kølekreds.
+      Hold musen over (eller tryk på) en føler for at se, hvilken parameter den kommer fra.<?= viser_anden() ? ' Tegningen viser ' . h(husstand_beskrivelser()[nummer()] ?? 'den valgte husstand') . '.' : '' ?></p>
+    <div class="vk-tegning-wrap"><?= varmekreds_tegning($points, $vk, $varmeNu, $flowNu) ?></div>
 
     <h3>Pumpehastighed og flow</h3>
     <p class="hint">Høj GP1 med lavt flow tyder på modstand i kredsen. Høj GP1 med stabilt højt flow betyder blot, at pumpen arbejder hårdt.

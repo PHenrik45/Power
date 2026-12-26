@@ -326,3 +326,27 @@ a.valg.on { background: var(--accent); border-color: var(--accent); color: #fff;
 .chart.chart-hoej { height: 360px; }
 .eff-tabel td { font-variant-numeric: tabular-nums; }
 .hist-nav .btn { white-space: nowrap; }
+
+/* Tegning af varmekredsen */
+.vk-tegning-wrap { overflow-x: auto; margin: 6px 0 14px; }
+.vk-tegning { width: 100%; min-width: 640px; height: auto; display: block; font-size: 13px; }
+.vk-tegning text { fill: var(--text); }
+.vk-tegning .titel { font-weight: 600; font-size: 14px; }
+.vk-tegning .lille { fill: var(--muted); font-size: 12px; }
+.vk-tegning .vaerdi { font-weight: 600; font-size: 16px; }
+.vk-tegning .status { fill: var(--muted); font-size: 12px; }
+.vk-tegning .kabinet { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 5; }
+.vk-tegning .boks, .vk-tegning .info { fill: var(--bg); stroke: var(--grid); }
+.vk-tegning .hus { fill: var(--bg); stroke: var(--muted); stroke-width: 1.5; }
+.vk-tegning .veksler { fill: var(--bg); stroke: var(--muted); stroke-width: 1.5; }
+.vk-tegning .komponent { fill: var(--card); stroke: var(--muted); stroke-width: 1.5; }
+.vk-tegning .komponent.aktiv { stroke: #a05fd1; stroke-width: 2.5; }
+.vk-tegning .komponent.tilskud { fill: #f6d36a; stroke: #c98a12; }
+.vk-tegning .ventil { fill: none; stroke: var(--text); stroke-width: 2; }
+.vk-tegning .beholder { fill: var(--bg); stroke: var(--muted); stroke-width: 1.5; }
+.vk-tegning .beholder.aktiv { stroke: #d64545; stroke-width: 2.5; }
+.vk-tegning .foeler { cursor: help; }
+.vk-tegning .foeler-prik { fill: var(--card); stroke: var(--text); stroke-width: 2; }
+.vk-tegning .foeler-streg { stroke: var(--muted); stroke-width: 1; }
+.vk-tegning .foeler-boks { fill: var(--card); stroke: var(--muted); }
+.vk-tegning .foeler-navn { font-weight: 700; }
