@@ -611,7 +611,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     $diff   = $num($vk['bt12']) !== null && $num($vk['bt3']) !== null ? $num($vk['bt12']) - $num($vk['bt3']) : null;
     // BT2 (fremløb til huset) mod BT3 (retur) – og BT12 (efter kondensatoren) mod BT2
     $d23    = $num($vk['bt2']) !== null && $num($vk['bt3']) !== null ? $num($vk['bt2']) - $num($vk['bt3']) : null;
-    $d122   = $num($vk['bt12']) !== null && $num($vk['bt2']) !== null ? $num($vk['bt12']) - $num($vk['bt2']) : null;
+    $d122   = $num($vk['bt12']) !== null && $num($vk['bt2']) !== null ? $num($vk['bt2']) - $num($vk['bt12']) : null;   // BT2 − BT12: stigning over tilskuddet
     $kwNu   = kreds_effekt($flowNu, $diff);
     $varmeNu = $vk['prio'] === null || $num($vk['prio']) === $vk['prio_varme'];
     $vkDage = varmekreds_dage($vk, 30, $flowFaktor);
@@ -648,7 +648,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
             $fl = $num($v['flow']) !== null ? $num($v['flow']) * $ff : null;
             $d = $num($v['bt12']) !== null && $num($v['bt3']) !== null ? $num($v['bt12']) - $num($v['bt3']) : null;
             $d23 = $num($v['bt2']) !== null && $num($v['bt3']) !== null ? $num($v['bt2']) - $num($v['bt3']) : null;
-            $d122 = $num($v['bt12']) !== null && $num($v['bt2']) !== null ? $num($v['bt12']) - $num($v['bt2']) : null;
+            $d122 = $num($v['bt12']) !== null && $num($v['bt2']) !== null ? $num($v['bt2']) - $num($v['bt12']) : null;
             return ['modtryk' => $vl($v['modtryk']), 'bt2' => $vl($v['bt2']), 'd23' => $f($d23, 1, '°C'), 'd122' => ($d122 !== null && $d122 > 0 ? '+' : '') . $f($d122, 1, '°C'),'gp1' => $vl($v['gp1']), 'flow' => $f($fl, 1, 'l/min'), 'bt12' => $vl($v['bt12']), 'beregnet' => $vl($v['beregnet']), 'kurve' => $vl($v['kurve']) . ' / ' . $vl($v['offset']), 'fremlob' => $vl($v['min_fremlob']) . ' / ' . $vl($v['max_fremlob']), 'bt3' => $vl($v['bt3']),
                 'diff' => $f($d, 1, '°C'), 'kw' => $f(kreds_effekt($fl, $d), 1, 'kW'), 'dm' => $vl($v['dm']), 'hz' => $vl($v['hz'])];
         });
@@ -686,7 +686,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <div class="tile" title="<?= h($nm($vk['bt12'])) ?>"><div class="label">Kondensator fremløb (BT12)</div><div class="value"><?= h($val($vk['bt12'])) ?></div><div class="sub">lige efter kondensatoren</div><?= $vm('bt12') ?></div>
       <div class="tile" title="<?= h($nm($vk['bt3'])) ?>"><div class="label">Retur (BT3)</div><div class="value"><?= h($val($vk['bt3'])) ?></div><div class="sub">fælles retur (hus + varmtvand)</div><?= $vm('bt3') ?></div>
       <div class="tile"><div class="label">BT2 − BT3</div><div class="value"><?= h($f($d23, 1, '°C')) ?></div><div class="sub"><?= $varmeNu ? 'forskel fremløb/retur' : 'varmtvand nu – måler beholderen, ikke huset' ?></div><?= $vm('d23') ?></div>
-      <div class="tile"><div class="label">BT12 − BT2</div><div class="value"><?= h(($d122 !== null && $d122 > 0 ? '+' : '') . $f($d122, 1, '°C')) ?></div><div class="sub"><?= $d122 === null ? '&nbsp;' : ($d122 < -0.5 ? 'BT2 varmere end BT12 – tilskud (elpatron) varmer?' : ($d122 > 1.5 ? 'varmetab/opblanding mellem BT12 og BT2' : 'normalt lille forskel')) ?></div><?= $vm('d122') ?></div>
+      <div class="tile"><div class="label">BT2 − BT12</div><div class="value"><?= h(($d122 !== null && $d122 > 0 ? '+' : '') . $f($d122, 1, '°C')) ?></div><div class="sub"><?= $d122 === null ? '&nbsp;' : ($d122 > 0.5 ? 'stigning over tilskuddet – elpatronen varmer?' : ($d122 < -1.5 ? 'BT2 koldere end BT12 – varmetab/opblanding' : 'normalt lille forskel')) ?></div><?= $vm('d122') ?></div>
       <div class="tile"><div class="label">Varmeeffekt (beregnet)</div><div class="value"><?= h($f($kwNu, 1, 'kW')) ?></div><div class="sub"><?= $varmeNu ? 'flow × temperaturforskel' : 'varmtvand nu – går til beholderen' ?></div><?= $vm('kw') ?></div>
       <div class="tile" title="<?= h($nm($vk['dm'])) ?>"><div class="label">Gradminutter</div><div class="value"><?= h($val($vk['dm'])) ?></div><div class="sub">negativ = varmeunderskud</div><?= $vm('dm') ?></div>
       <div class="tile" title="<?= h($nm($vk['hz'])) ?>"><div class="label">Kompressor</div><div class="value"><?= h($val($vk['hz'])) ?></div><div class="sub"><?= $vk['prio'] !== null ? 'drift: ' . h(mb_strtolower($val($vk['prio']))) : '&nbsp;' ?></div><?= $vm('hz') ?></div>
@@ -706,7 +706,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     <div class="row" style="margin-top:18px">
       <h3 style="margin:0">Fremløb og retur</h3>
       <span class="ranges" role="group" aria-label="Visning" style="margin:0">
-        <button type="button" data-vview="diff" class="on">BT2 − BT3 og BT12 − BT2</button>
+        <button type="button" data-vview="diff" class="on">BT2 − BT3 og BT2 − BT12</button>
         <button type="button" data-vview="temps">Temperaturer</button>
       </span>
     </div>
@@ -754,7 +754,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <thead><tr><th>Observation</th><th>Mulig forklaring</th></tr></thead>
       <tbody>
         <tr><td>BT2 − BT3 (fremløb − retur)</td><td>Den rigtige ΔT over varmesystemet. Typisk 5–8 °C ved radiatorer og 3–5 °C ved gulvvarme; stor ΔT tyder på for lidt flow, lille ΔT på for meget flow eller lavt varmebehov</td></tr>
-        <tr><td>BT12 − BT2</td><td>Normalt tæt på 0. BT2 tydeligt varmere end BT12: tilskud (elpatron) varmer vandet. BT2 tydeligt koldere: varmetab eller opblanding (fx skifteventil mod varmtvand)</td></tr>
+        <tr><td>BT2 − BT12</td><td>Temperaturstigningen hen over tilskuddet. Normalt tæt på 0 (følerne kan afvige et par tiendedele). Tydeligt positiv: tilskud (elpatron) varmer vandet. Tydeligt negativ: varmetab eller opblanding mellem følerne</td></tr>
         <tr><td>Modtryk GP1 stiger over tid</td><td>Pumpen møder mere modstand ved samme hastighed – fx tilstoppet snavsfilter, luft i kredsen eller flere lukkede gulvvarmekredse/termostater</td></tr>
         <tr><td>Høj GP1 + lavt flow</td><td>Modstand eller begrænsning i vandkredsen (snavsfilter, luft, lukkede ventiler)</td></tr>
         <tr><td>Høj GP1 + stabilt højt flow</td><td>Pumpen arbejder hårdt, men der er ikke nødvendigvis en blokering</td></tr>
