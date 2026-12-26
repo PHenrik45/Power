@@ -36,7 +36,7 @@ tilmeldingen, og en tilmeldt enhed uden adgang til projektet får adgangssysteme
 offentlig visning. En tilmeldt bruger (ikke admin) ser kun data, når brugerens nummer er forbundet med myUplink.
 
 **Delingslink:** Under Indstillinger kan en bruger med data lave et link (`?del=…`), der viser brugerens
-nummer i 15 minutter for en, der ikke er tilmeldt – kun til læsning. Modtageren kan som brugeren selv vælge de andre
+nummer i 30 minutter for en, der ikke er tilmeldt – kun til læsning. Modtageren kan som brugeren selv vælge de andre
 aktive husstande ("Vis data fra") og sammenligne; den delende husstands indstillinger bruges, og gulvvarme vises kun for den delende husstand.
 Meta gemmer kun nøglens SHA-256 og udløbstiden under nummeret; "Stop deling nu" sletter alle aktive links.
 

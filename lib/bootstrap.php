@@ -283,10 +283,10 @@ function husstand_valg(): ?int
 }
 
 // --- Delingslink ---
-// En bruger kan dele sit nummers data i 15 minutter med en, der ikke er tilmeldt. Nøglen står i linket;
+// En bruger kan dele sit nummers data i 30 minutter med en, der ikke er tilmeldt. Nøglen står i linket;
 // Meta gemmer kun dens SHA-256 (k = 'del:<hash>', v = udløbstid) under brugerens nummer, så linket kun
 // kan vise det nummer. Linket virker kun til index.php og api.php og kun til læsning.
-const DEL_MINUTTER = 15;
+const DEL_MINUTTER = 30;
 
 function del_noegle_k(string $noegle): string
 {
