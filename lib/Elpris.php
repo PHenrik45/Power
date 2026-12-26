@@ -1683,6 +1683,10 @@ function kreds_effekt(?float $flowLmin, ?float $dt): ?float
  * kan sammenlignes. 'flow_pr_gp1' = l/min pr. 10 % pumpehastighed: falder det over dage ved samme
  * pumpehastighed, er modstanden i kredsen steget. $flowFaktor omregner flowet til l/min.
  */
+/** Margin om perioder uden varmedrift, hvor varmekredsens målinger stadig er påvirket (sekunder). */
+const VARME_FOER = 15 * 60;
+const VARME_EFTER = 30 * 60;
+
 function varmekreds_dage(array $ids, int $dage = 30, float $flowFaktor = 1.0): array
 {
     $need = array_filter([$ids['gp1'], $ids['flow'], $ids['bt12'], $ids['bt3'], $ids['hz']]);
@@ -1709,24 +1713,30 @@ function varmekreds_dage(array $ids, int $dage = 30, float $flowFaktor = 1.0): a
         $prio = array_merge($prio, $a->fetchAll(PDO::FETCH_NUM));
     }
 
+    // Perioder uden ren varmedrift, udvidet med VARME_FOER før og VARME_EFTER efter
+    $vaek = [];
+    $start = null;
+    foreach ($prio as [$t, $val]) {
+        $erVarme = (float)$val === $ids['prio_varme'];
+        if (!$erVarme && $start === null) {
+            $start = (int)$t;
+        } elseif ($erVarme && $start !== null) {
+            $vaek[] = [$start - VARME_FOER, (int)$t + VARME_EFTER];
+            $start = null;
+        }
+    }
+    if ($start !== null) {
+        $vaek[] = [$start - VARME_FOER, PHP_INT_MAX];
+    }
+
     $days = [];
-    $pi = 0;
-    $cur = null;
-    $varmeFra = 0;   // tidspunkt for seneste skift til varmedrift
+    $vi = 0;
     foreach ($byTs as $ts => $v) {
-        while ($pi < count($prio) && (int)$prio[$pi][0] <= $ts) {
-            $ny = (float)$prio[$pi][1];
-            if ($ny === $ids['prio_varme'] && $cur !== $ids['prio_varme']) {
-                $varmeFra = (int)$prio[$pi][0];
-            }
-            $cur = $ny;
-            $pi++;
+        while ($vi < count($vaek) && $vaek[$vi][1] <= $ts) {
+            $vi++;
         }
-        if ($prio && $cur !== $ids['prio_varme']) {
-            continue; // ikke varmedrift (fra, varmtvand, …)
-        }
-        if ($prio && $ts - $varmeFra < 600 && $pi > 1) {
-            continue; // de første 10 min efter varmtvand: returen er stadig påvirket af beholderen
+        if ($vi < count($vaek) && $ts >= $vaek[$vi][0]) {
+            continue; // varmtvand/fra – eller lige før/efter, hvor temperaturerne stadig er påvirket
         }
         if (count($v) < 5 || $v[$ids['hz']] < 1 || $v[$ids['gp1']] <= 0) {
             continue; // kompressoren står stille eller mangler målinger
