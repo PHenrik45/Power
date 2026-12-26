@@ -27,7 +27,7 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
     $vv = !$varmeNu && preg_match('/varmt ?vand|hot ?water|brugsvand/iu', $prioTxt);
     $tilskudKw = $num($id['tilskud']);
     $d23 = $num($vk['bt2']) !== null && $num($vk['bt3']) !== null ? $num($vk['bt2']) - $num($vk['bt3']) : null;
-    $d122 = $num($vk['bt12']) !== null && $num($vk['bt2']) !== null ? $num($vk['bt12']) - $num($vk['bt2']) : null;
+    $d122 = $num($vk['bt12']) !== null && $num($vk['bt2']) !== null ? $num($vk['bt2']) - $num($vk['bt12']) : null;   // stigning over tilskuddet
 
     $VARM = '#d64545'; $KOLD = '#2a78d6'; $KOEL = '#a05fd1'; $LUFT = '#7a7f87'; $INAKTIV = 'var(--grid)';
     $varmeFarve = $varmeNu ? $VARM : $INAKTIV;
@@ -93,7 +93,7 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
     $tekst(500, 136, 'tilskud ' . $vis($id['tilskud']), 'lille');
     $foeler(558, 100, 'BT2', $vis($vk['bt2']), -32, 'Fremløb (fælles, før skifteventilen): ' . $navn($vk['bt2']));
     if ($d122 !== null) {
-        $tekst(500, 160, 'BT12 − BT2: ' . ($d122 > 0 ? '+' : '') . $tal($d122, 1, '°C'), 'lille');
+        $tekst(500, 160, 'BT2 − BT12: ' . ($d122 > 0 ? '+' : '') . $tal($d122, 1, '°C'), 'lille');
     }
     // skifteventil
     $o[] = '<path d="M 628 88 L 652 112 M 628 112 L 652 88" stroke="var(--text)" stroke-width="2"/><circle cx="640" cy="100" r="14" class="ventil"/>';

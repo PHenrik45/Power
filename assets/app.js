@@ -862,7 +862,7 @@
         };
         var ds = [];
         if (ids.bt2 && ids.bt3) ds.push(line('BT2 − BT3', forskel(ids.bt2, ids.bt3), '#a05fd1', '°C'));
-        if (ids.bt12 && ids.bt2) ds.push(Object.assign(line('BT12 − BT2', forskel(ids.bt12, ids.bt2), '#c9a227', '°C'), { borderDash: [5, 3] }));
+        if (ids.bt12 && ids.bt2) ds.push(Object.assign(line('BT2 − BT12', forskel(ids.bt2, ids.bt12), '#c9a227', '°C'), { borderDash: [5, 3] }));
         if (!ds.length) ds.push(line('BT12 − BT3', forskel(ids.bt12, ids.bt3), '#a05fd1', '°C'));
         cfg = { type: 'line', plugins: [varmtvandPlugin],
           data: { datasets: ds },
