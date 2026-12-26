@@ -563,16 +563,40 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     <?php endif; ?>
   </section>
 <?php elseif ($side === 'forside'):
-    $vk = heating_circuit_ids($points);
-    $num = fn(?int $id) => $id !== null && isset($points[$id]) && $points[$id]['value'] !== null ? (float)$points[$id]['value'] : null;
-    $flowNu = $num($vk['flow']) !== null ? $num($vk['flow']) * ($points[$vk['flow']]['unit'] === 'l/h' ? 1 / 60 : 1.0) : null;
-    $varmeNu = $vk['prio'] === null || $num($vk['prio']) === $vk['prio_varme'];
+    $iDag = date('Y-m-d');
+    $dato = (string)($_GET['dato'] ?? '');
+    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $dato, $m) || !checkdate((int)$m[2], (int)$m[3], (int)$m[1]) || $dato > $iDag) {
+        $dato = $iDag;
+    }
+    $t0 = strtotime($dato . ' 00:00');
+    $t1 = strtotime('+1 day', $t0);
+    $live = $dato === $iDag;
+    $maks = intdiv(min($t1, time()) - $t0, 60);          // minutter fra midnat
+    $start = $live ? $maks : min($maks, 12 * 60);        // i dag: live; tidligere dage: kl. 12
+    $tidslinje = tegning_tidslinje($points, $t0, $t1);
+    $forrige = date('Y-m-d', strtotime('-1 day', $t0));
+    $naeste = date('Y-m-d', $t1);
 ?>
   <section class="card forside">
-    <h2>Varmepumpen lige nu</h2>
-    <p class="hint">Forenklet tegning med de seneste målinger. Den aktive vej (varme eller varmtvand) er farvet: rød = varmt fremløb, blå = retur, lilla = kølekreds.
+    <h2>Varmepumpen <span id="tegning-tid"><?= $live ? 'lige nu' : h(date('j/n', $t0)) . ' kl. ' . sprintf('%02d:%02d', intdiv($start, 60), $start % 60) ?></span></h2>
+    <form class="hist-nav" method="get">
+      <input type="hidden" name="side" value="forside">
+      <a class="btn" href="?side=forside&amp;dato=<?= h($forrige) ?>" aria-label="Forrige dag">‹</a>
+      <input type="date" name="dato" value="<?= h($dato) ?>" max="<?= h($iDag) ?>" onchange="this.form.submit()">
+      <?php if ($naeste <= $iDag): ?><a class="btn" href="?side=forside&amp;dato=<?= h($naeste) ?>" aria-label="Næste dag">›</a><?php endif; ?>
+      <?php if (!$live): ?><a class="btn" href="?side=forside">I dag / live</a><?php endif; ?>
+      <noscript><button type="submit">Vis</button></noscript>
+    </form>
+    <div class="tidsrejse" data-t0="<?= $t0 ?>" data-live="<?= $live ? 1 : 0 ?>" data-dag="<?= h(date('j/n', $t0)) ?>">
+      <div class="tidslinje" aria-hidden="true"><?php foreach ($tidslinje as $st): ?><i class="tl-<?= h($st) ?>"></i><?php endforeach; ?><?php for ($i = count($tidslinje); $i < 288; $i++): ?><i class="tl-fremtid"></i><?php endfor; ?></div>
+      <input type="range" id="tegning-slider" min="0" max="1440" step="5" value="<?= $start ?>" data-maks="<?= $maks ?>" aria-label="Tidspunkt">
+      <div class="tidsakse"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+      <div class="tl-forklaring"><span><i class="tl-varme"></i> varme til gulv/hus</span><span><i class="tl-vv"></i> varmtvand</span><span><i class="tl-stop"></i> stop</span>
+        <?php if ($live): ?><button type="button" class="btn" id="tegning-live">Live</button><?php endif; ?></div>
+    </div>
+    <p class="hint">Træk i slideren for at se anlægget på et tidligere tidspunkt; helt til højre i dag er live. Den aktive vej (varme eller varmtvand) er farvet: rød = varmt fremløb, blå = retur, lilla = kølekreds.
       Hold musen over (eller tryk på) en føler for at se, hvilken parameter den kommer fra. Flere detaljer under <a href="?side=varmekreds">Varmekreds</a>.<?= viser_anden() ? ' Tegningen viser ' . h(husstand_beskrivelser()[nummer()] ?? 'den valgte husstand') . '.' : '' ?></p>
-    <div class="vk-tegning-wrap"><?= varmekreds_tegning($points, $vk, $varmeNu, $flowNu) ?></div>
+    <div class="vk-tegning-wrap" id="tegning-wrap"><?= tegning_paa($points, $live ? null : $t0 + $start * 60) ?></div>
   </section>
 <?php elseif ($side === 'varmekreds'):
     $vk = heating_circuit_ids($points);

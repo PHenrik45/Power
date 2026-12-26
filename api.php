@@ -98,6 +98,23 @@ if (($_GET['mode'] ?? '') === 'csv') {
     exit;
 }
 
+// Tegningen af varmepumpen på et tidspunkt (forsiden): api.php?mode=tegning&t=UNIX (t=0: live)
+if (($_GET['mode'] ?? '') === 'tegning') {
+    require __DIR__ . '/lib/Elpris.php';
+    require_once __DIR__ . '/lib/Gulvvarme.php';
+    require __DIR__ . '/lib/Tegning.php';
+    try {
+        $t = (int)($_GET['t'] ?? 0);
+        $tid = $t <= 0 || $t >= time() - 60 ? null : max($t, time() - 400 * 86400);
+        echo json_encode(['tid' => $tid, 'svg' => tegning_paa(load_points(), $tid)], JSON_UNESCAPED_UNICODE);
+    } catch (Throwable $e) {
+        http_response_code(500);
+        error_log('api.php tegning: ' . $e->getMessage());
+        echo json_encode(['error' => 'Databasefejl']);
+    }
+    exit;
+}
+
 // Graf for ét beregnet nøgletal: api.php?mode=keyfig&key=k:cop&range=24h
 if (($_GET['mode'] ?? '') === 'keyfig') {
     require __DIR__ . '/lib/Elpris.php';

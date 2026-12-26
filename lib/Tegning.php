@@ -9,21 +9,18 @@ if (realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === __FILE__) { http_r
  * varme: tilskud → BT2 → huset → BT3 → BF1/GP1 → kondensator · varmtvand: beholder (BT6/BT7).
  * Den aktive vej (varme eller varmtvand) tegnes i farve, den anden gråt.
  */
-function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flowNu): string
+function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flowNu, ?int $tid = null): string
 {
+    $id = tegning_ekstra_ids($points);
+    if ($tid !== null) {   // tidligere tidspunkt: værdierne fra målingerne på det tidspunkt
+        $points = points_paa_tid($points, array_merge(array_values($vk), array_values($id)), $tid);
+    }
     $fp = fn(string $re, array $u = ['°C']) => find_point($points, '', $re, $u);
     $num = fn(?int $id) => $id !== null && isset($points[$id]) && $points[$id]['value'] !== null ? (float)$points[$id]['value'] : null;
     $vis = fn(?int $id) => $id !== null && isset($points[$id]) ? point_display($points[$id]) : '–';
     $tal = fn(?float $v, int $d, string $u) => $v === null ? '–' : number_format($v, $d, ',', '.') . ' ' . $u;
     $e = fn(string $s) => htmlspecialchars($s, ENT_QUOTES);
 
-    $id = [
-        'bt1' => outdoor_id($points), 'bt50' => $fp('/\bBT50\b/u'),
-        'bt20' => $fp('/\bBT20\b/u'), 'bt21' => $fp('/\bBT21\b/u'),
-        'luft' => $fp('/luftflow|air ?flow/iu', ['m³/h', 'm3/h']),
-        'bt6' => $fp('/\bBT6\b/u'), 'bt7' => $fp('/\bBT7\b/u'),
-        'tilskud' => internal_addition_id($points),
-    ];
     $hz = $num($vk['hz']);
     $koerer = $hz !== null && $hz >= 1;
     $prioTxt = mb_strtolower($vis($vk['prio']));
@@ -138,7 +135,7 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
     $tekst(860, 314, $tal($d23, 1, '°C'), 'vaerdi');
     // Gulvvarme: hvor mange kredse (termostater) der varmer lige nu – kun når der er gulvvarmedata, som må ses
     if (class_exists('Gulvvarme') && Gulvvarme::harData()) {
-        $rk = Gulvvarme::seneste();
+        $rk = Gulvvarme::seneste($tid);
         if ($rk) {
             $varmer = array_values(array_filter($rk, fn($r) => (int)$r['varme'] === 1));
             $udg = Gulvvarme::udgange();
@@ -152,7 +149,7 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
                 }
             }
             $nyeste = max(array_map(fn($r) => (int)$r['ts'], $rk));
-            $gammel = time() - $nyeste > 2 * 3600;
+            $gammel = ($tid ?? time()) - $nyeste > 2 * 3600;
             $titel = 'Varmer nu: ' . ($varmer ? implode(', ', array_map(fn($r) => (string)$r['navn'], $varmer)) : 'ingen')
                 . ' · data fra ' . date('d.m. H:i', $nyeste);
             $o[] = '<g class="foeler"><title>' . $e($titel) . '</title><rect x="806" y="222" width="108" height="40" rx="8" class="info gulv"/>';
@@ -184,4 +181,102 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
     $defs .= '</defs>';
     return '<svg class="vk-tegning" viewBox="0 0 950 450" role="img" aria-label="Tegning af varmepumpens kredse med aktuelle målinger">'
         . $defs . implode('', $o) . '</svg>';
+}
+
+/** Øvrige følere på tegningen (findes ud fra de aktuelle punkter). */
+function tegning_ekstra_ids(array $points): array
+{
+    $fp = fn(string $re, array $u = ['°C']) => find_point($points, '', $re, $u);
+    return [
+        'bt1' => outdoor_id($points), 'bt50' => $fp('/\bBT50\b/u'),
+        'bt20' => $fp('/\bBT20\b/u'), 'bt21' => $fp('/\bBT21\b/u'),
+        'luft' => $fp('/luftflow|air ?flow/iu', ['m³/h', 'm3/h']),
+        'bt6' => $fp('/\bBT6\b/u'), 'bt7' => $fp('/\bBT7\b/u'),
+        'tilskud' => internal_addition_id($points),
+    ];
+}
+
+/**
+ * Punkterne med værdierne, som de var på tidspunktet $t: seneste måling ≤ $t (højst 3 døgn gammel)
+ * for de nævnte id'er; uden måling bliver værdien tom.
+ */
+function points_paa_tid(array $points, array $ids, int $t): array
+{
+    $st = db()->prepare('SELECT value FROM ' . t('Readings') . ' WHERE nummer = ? AND parameter_id = ? AND ts <= ? AND ts > ? ORDER BY ts DESC LIMIT 1');
+    foreach (array_unique(array_filter($ids, 'is_int')) as $id) {
+        if (!isset($points[$id])) {
+            continue;
+        }
+        $st->execute([nummer(), $id, $t, $t - 3 * 86400]);
+        $v = $st->fetchColumn();
+        $points[$id]['value'] = $v === false ? null : (float)$v;
+        $points[$id]['str_val'] = $v === false ? '–' : null;
+    }
+    return $points;
+}
+
+/** Tegningen på et tidspunkt (null = live). */
+function tegning_paa(array $points, ?int $tid): string
+{
+    $vk = heating_circuit_ids($points);
+    $p = $tid === null ? $points : points_paa_tid($points, array_values($vk), $tid);
+    $num = fn(?int $id) => $id !== null && isset($p[$id]) && $p[$id]['value'] !== null ? (float)$p[$id]['value'] : null;
+    $flowNu = $num($vk['flow']) !== null ? $num($vk['flow']) * (($points[$vk['flow']]['unit'] ?? '') === 'l/h' ? 1 / 60 : 1.0) : null;
+    $varmeNu = $vk['prio'] === null || $num($vk['prio']) === $vk['prio_varme'];
+    return varmekreds_tegning($points, $vk, $varmeNu, $flowNu, $tid);
+}
+
+/**
+ * Driftsforløb for et døgn i spand á 5 minutter: 'varme' (kompressoren kører på varme – varme til gulvet/huset),
+ * 'vv' (varmtvand) eller 'stop'. Bruges til tidslinjen under slideren på forsiden.
+ */
+function tegning_tidslinje(array $points, int $t0, int $t1): array
+{
+    $vk = heating_circuit_ids($points);
+    $vvKode = null;
+    if ($vk['prio'] !== null) {
+        foreach (json_decode((string)($points[$vk['prio']]['enum_values'] ?? ''), true) ?: [] as $e) {
+            if (preg_match('/^(varmt ?vand|hot ?water)$/iu', trim((string)($e['text'] ?? '')))) {
+                $vvKode = (float)$e['value'];
+            }
+        }
+    }
+    $hent = function (?int $id) use ($t0, $t1): array {
+        if ($id === null) {
+            return [];
+        }
+        $b = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE nummer = ? AND parameter_id = ? AND ts < ? ORDER BY ts DESC LIMIT 1');
+        $b->execute([nummer(), $id, $t0]);
+        $a = db()->prepare('SELECT ts, value FROM ' . t('Readings') . ' WHERE nummer = ? AND parameter_id = ? AND ts >= ? AND ts < ? ORDER BY ts');
+        $a->execute([nummer(), $id, $t0, $t1]);
+        return array_map(fn($r) => [(int)$r[0], (float)$r[1]], array_merge($b->fetchAll(PDO::FETCH_NUM), $a->fetchAll(PDO::FETCH_NUM)));
+    };
+    $prio = $hent($vk['prio']);
+    $hz = $hent($vk['hz']);
+    $vaerdi = function (array $s, int &$i, int $t): ?float {
+        while ($i + 1 < count($s) && $s[$i + 1][0] <= $t) {
+            $i++;
+        }
+        return $s && $s[$i][0] <= $t ? $s[$i][1] : null;
+    };
+    $ud = [];
+    $ip = $ih = 0;
+    $slut = min($t1, time());
+    for ($t = $t0; $t < $slut; $t += 300) {
+        $m = $t + 150;
+        $h = $vaerdi($hz, $ih, $m);
+        $p = $vaerdi($prio, $ip, $m);
+        if ($h === null && $p === null) {
+            $ud[] = 'ingen';
+        } elseif ($h !== null && $h < 1) {
+            $ud[] = 'stop';
+        } elseif ($p !== null && $vvKode !== null && $p === $vvKode) {
+            $ud[] = 'vv';
+        } elseif ($p === null || $p === $vk['prio_varme']) {
+            $ud[] = 'varme';
+        } else {
+            $ud[] = 'stop';
+        }
+    }
+    return $ud;
 }

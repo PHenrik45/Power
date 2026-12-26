@@ -160,13 +160,15 @@ final class Gulvvarme
         return $svar;
     }
 
-    public static function seneste(): array
+    public static function seneste(?int $tid = null): array
     {
         if (!self::maaSes()) {
             return [];
         }
+        // $tid: seneste måling pr. termostat på det tidspunkt (højst 2 timer gammel)
+        $hvor = $tid === null ? '' : ' AND ts <= ' . (int)$tid . ' AND ts > ' . ((int)$tid - 7200);
         $st = db()->prepare('SELECT g.* FROM ' . t('Gulvvarme') . ' g
-            JOIN (SELECT termostat, MAX(ts) AS ts FROM ' . t('Gulvvarme') . ' WHERE nummer = ? GROUP BY termostat) m
+            JOIN (SELECT termostat, MAX(ts) AS ts FROM ' . t('Gulvvarme') . ' WHERE nummer = ?' . $hvor . ' GROUP BY termostat) m
               ON m.termostat = g.termostat AND m.ts = g.ts
             WHERE g.nummer = ? ORDER BY LENGTH(g.termostat), g.termostat');
         $st->execute([nummer(), nummer()]);
