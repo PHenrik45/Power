@@ -784,9 +784,9 @@
       if (start !== null) z.push([start, Date.now()]);
       return { zoner: z };
     }
-    // Kun ren varmedrift: punkter uden for varmedrift (varmtvand, fra, …) samt 15 min før og 30 min efter
+    // Kun ren varmedrift: punkter uden for varmedrift (varmtvand, fra, …) samt 3 min før og 10 min efter
     // (prioriteten registreres kun ved opsamling, og returen er længe om at falde til ro) blankes ud.
-    var FOER = 15 * 60 * 1000, EFTERLOEB = 30 * 60 * 1000;
+    var FOER = 3 * 60 * 1000, EFTERLOEB = 10 * 60 * 1000;
     function ikkeVarme() {
       var s = ids.prio && find(ids.prio), kode = box.dataset.prioVarme;
       if (!s || kode === '' || kode === undefined) return null;

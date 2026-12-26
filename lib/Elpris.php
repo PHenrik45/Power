@@ -1684,8 +1684,8 @@ function kreds_effekt(?float $flowLmin, ?float $dt): ?float
  * pumpehastighed, er modstanden i kredsen steget. $flowFaktor omregner flowet til l/min.
  */
 /** Margin om perioder uden varmedrift, hvor varmekredsens målinger stadig er påvirket (sekunder). */
-const VARME_FOER = 15 * 60;
-const VARME_EFTER = 30 * 60;
+const VARME_FOER = 3 * 60;
+const VARME_EFTER = 10 * 60;
 
 function varmekreds_dage(array $ids, int $dage = 30, float $flowFaktor = 1.0): array
 {
