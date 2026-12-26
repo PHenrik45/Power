@@ -676,7 +676,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
 
     <h3>Pumpehastighed, flow og modtryk</h3>
     <p class="hint">Høj GP1 med lavt flow tyder på modstand i kredsen. Høj GP1 med stabilt højt flow betyder blot, at pumpen arbejder hårdt.
-      Skraverede felter: varmtvandsproduktion.</p>
+      Graferne og dagstabellen bruger kun perioder med ren varmedrift: under varmtvand (skraverede felter) og de første 10 minutter efter er kurverne afbrudt. Ved 30 dage og 1 år vises alle timer.</p>
     <div class="chart"><canvas id="vk-gp1"></canvas></div>
 
     <div class="row" style="margin-top:18px">

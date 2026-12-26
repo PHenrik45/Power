@@ -1712,13 +1712,21 @@ function varmekreds_dage(array $ids, int $dage = 30, float $flowFaktor = 1.0): a
     $days = [];
     $pi = 0;
     $cur = null;
+    $varmeFra = 0;   // tidspunkt for seneste skift til varmedrift
     foreach ($byTs as $ts => $v) {
         while ($pi < count($prio) && (int)$prio[$pi][0] <= $ts) {
-            $cur = (float)$prio[$pi][1];
+            $ny = (float)$prio[$pi][1];
+            if ($ny === $ids['prio_varme'] && $cur !== $ids['prio_varme']) {
+                $varmeFra = (int)$prio[$pi][0];
+            }
+            $cur = $ny;
             $pi++;
         }
         if ($prio && $cur !== $ids['prio_varme']) {
             continue; // ikke varmedrift (fra, varmtvand, …)
+        }
+        if ($prio && $ts - $varmeFra < 600 && $pi > 1) {
+            continue; // de første 10 min efter varmtvand: returen er stadig påvirket af beholderen
         }
         if (count($v) < 5 || $v[$ids['hz']] < 1 || $v[$ids['gp1']] <= 0) {
             continue; // kompressoren står stille eller mangler målinger

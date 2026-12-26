@@ -773,7 +773,7 @@
       var s = ids.prio && find(ids.prio);
       if (!s || range === '1y' || range === '30d') return null;
       var kode = null;
-      (s.enum || []).forEach(function (e) { if (/varmtvand|hot ?water/i.test(e[1])) kode = e[0]; });
+      (s.enum || []).forEach(function (e) { if (/varmt ?vand|hot ?water/i.test(e[1])) kode = e[0]; });
       if (kode === null) return null;
       var z = [], start = null;
       s.data.forEach(function (p) {
@@ -783,6 +783,31 @@
       if (start !== null) z.push([start, Date.now()]);
       return { zoner: z };
     }
+    // Kun ren varmedrift: punkter uden for varmedrift (varmtvand, fra, …) og de første 10 min efter
+    // et skift tilbage til varme (returen er stadig påvirket af beholderen) blankes ud.
+    var EFTERLOEB = 10 * 60 * 1000;
+    function ikkeVarme() {
+      var s = ids.prio && find(ids.prio), kode = box.dataset.prioVarme;
+      if (!s || kode === '' || kode === undefined || range === '1y' || range === '30d') return null;
+      kode = +kode;
+      var z = [], start = null;
+      s.data.forEach(function (p) {
+        if (p[1] !== null && p[1] !== kode && start === null) start = p[0];
+        if (p[1] === kode && start !== null) { z.push([start, p[0] + EFTERLOEB]); start = null; }
+      });
+      if (start !== null) z.push([start, Infinity]);
+      return z;
+    }
+    function kunVarme(pts) {
+      var z = ikkeVarme();
+      if (!z || !z.length) return pts;
+      return pts.map(function (p) {
+        for (var i = 0; i < z.length; i++) if (p[0] >= z[i][0] && p[0] < z[i][1]) return [p[0], null];
+        return p;
+      });
+    }
+    function serieV(id) { return kunVarme(series(id)); }
+
     var varmtvandPlugin = {
       id: 'varmtvand',
       beforeDatasetsDraw: function (chart, args, o) {
@@ -801,11 +826,11 @@
     function drawGp1() {
       var c = document.getElementById('vk-gp1');
       if (c._chart) c._chart.destroy();
-      var flow = series(ids.flow).map(function (p) { return [p[0], p[1] === null ? null : Math.round(p[1] * flowFaktor * 10) / 10]; });
+      var flow = serieV(ids.flow).map(function (p) { return [p[0], p[1] === null ? null : Math.round(p[1] * flowFaktor * 10) / 10]; });
       c._chart = makeChart(c, 'varmekreds:gp1', { type: 'line', plugins: [varmtvandPlugin],
-        data: { datasets: [line('GP1 hastighed', series(ids.gp1), '#2a78d6', '%', stepped(ids.gp1)),
+        data: { datasets: [line('GP1 hastighed', serieV(ids.gp1), '#2a78d6', '%', stepped(ids.gp1)),
           line('Flow (BF1)', flow, '#1ea672', 'l/min', false, 'y2')]
-          .concat(ids.modtryk ? [Object.assign(line('Modtryk GP1', series(ids.modtryk), '#c9a227', box.dataset.modtrykEnhed || '', false, 'y3'), { borderDash: [5, 3] })] : []) },
+          .concat(ids.modtryk ? [Object.assign(line('Modtryk GP1', serieV(ids.modtryk), '#c9a227', box.dataset.modtrykEnhed || '', false, 'y3'), { borderDash: [5, 3] })] : []) },
         options: (function () {
           var o = opts('%', 'l/min', 0, 100);
           if (ids.modtryk) o.scales.y3 = { type: 'linear', position: 'right', display: 'auto', title: { display: true, text: 'Modtryk ' + (box.dataset.modtrykEnhed || '') }, grid: { display: false } };
@@ -821,8 +846,8 @@
         // forskel mellem to serier med samme tidsstempler
         var forskel = function (a, b) {
           var m = {};
-          series(b).forEach(function (p) { m[p[0]] = p[1]; });
-          return series(a).filter(function (p) { return m[p[0]] !== undefined && p[1] !== null && m[p[0]] !== null; })
+          serieV(b).forEach(function (p) { m[p[0]] = p[1]; });
+          return serieV(a).filter(function (p) { return m[p[0]] !== undefined && p[1] !== null && m[p[0]] !== null; })
             .map(function (p) { return [p[0], Math.round((p[1] - m[p[0]]) * 10) / 10]; });
         };
         var ds = [];
@@ -834,8 +859,8 @@
           options: opts('°C', null) };
       } else {
         cfg = { type: 'line', plugins: [varmtvandPlugin],
-          data: { datasets: (ids.bt2 ? [line('BT2 fremløb', series(ids.bt2), '#d64545', '°C')] : [])
-            .concat([line('BT12 kondensator', series(ids.bt12), '#e8743b', '°C'), line('BT3 retur', series(ids.bt3), '#2a78d6', '°C')])
+          data: { datasets: (ids.bt2 ? [line('BT2 fremløb', serieV(ids.bt2), '#d64545', '°C')] : [])
+            .concat([line('BT12 kondensator', serieV(ids.bt12), '#e8743b', '°C'), line('BT3 retur', serieV(ids.bt3), '#2a78d6', '°C')])
             .concat(ids.beregnet ? [Object.assign(line('Beregnet fremløb', series(ids.beregnet), '#1ea672', '°C'), { borderDash: [6, 4] })] : []) },
           options: opts('°C', null) };
       }
