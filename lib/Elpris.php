@@ -1569,6 +1569,9 @@ function heating_circuit_ids(array $points): array
             fn($id) => (int)!preg_match('/\b(1|S1)\b|system 1/iu', $navn($id)), false, '/køl|cool/iu'),
         'flow' => $pick('flow_id', '/\bBF1\b|flowmåler|flow ?meter/iu', ['l/min', 'l/h'],
             fn($id) => (int)(bool)preg_match('/input|linbus/iu', $navn($id))),
+        // pumpens eget modtryk via LIN-bus (S735: id 8307 "Modtryk LINbus (pumpe 1)")
+        'modtryk' => $pick('modtryk_id', '/modtryk|back ?pressure/iu', null,
+            fn($id) => (int)!preg_match('/pumpe ?1|pump ?1|GP1/iu', $navn($id)) + (int)($id !== 8307)),
         'hz'   => find_point($points, 'kompressor_id', '/kompressor.*frekv|compressor.*freq/iu', ['Hz']),
         'dm'   => $pick('dm_id', '/gradminut|degree ?minut/iu', ['DM'], $ingen, true, '/start|tilskud|addition|diff|interval/iu'),
         'prio' => $pick('prio_id', '/driftsprioritering|priority/iu', null,

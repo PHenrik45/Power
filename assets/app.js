@@ -736,7 +736,7 @@
     var box = document.getElementById('varmekreds');
     if (!box) return;
     var ids = {};
-    ['gp1', 'bt2', 'bt12', 'bt3', 'beregnet', 'flow', 'hz', 'dm', 'prio'].forEach(function (k) { ids[k] = +box.dataset[k] || 0; });
+    ['gp1', 'bt2', 'bt12', 'bt3', 'beregnet', 'flow', 'hz', 'dm', 'prio', 'modtryk'].forEach(function (k) { ids[k] = +box.dataset[k] || 0; });
     var flowFaktor = +box.dataset.flowFaktor || 1;
     var range = '24h', view = 'diff', data = null;
     try { view = sessionStorage.getItem('vp-vk-view') || 'diff'; range = sessionStorage.getItem('vp-vk-range') || '24h'; } catch (e) {}
@@ -804,8 +804,13 @@
       var flow = series(ids.flow).map(function (p) { return [p[0], p[1] === null ? null : Math.round(p[1] * flowFaktor * 10) / 10]; });
       c._chart = makeChart(c, 'varmekreds:gp1', { type: 'line', plugins: [varmtvandPlugin],
         data: { datasets: [line('GP1 hastighed', series(ids.gp1), '#2a78d6', '%', stepped(ids.gp1)),
-          line('Flow (BF1)', flow, '#1ea672', 'l/min', false, 'y2')] },
-        options: opts('%', 'l/min', 0, 100) });
+          line('Flow (BF1)', flow, '#1ea672', 'l/min', false, 'y2')]
+          .concat(ids.modtryk ? [Object.assign(line('Modtryk GP1', series(ids.modtryk), '#c9a227', box.dataset.modtrykEnhed || '', false, 'y3'), { borderDash: [5, 3] })] : []) },
+        options: (function () {
+          var o = opts('%', 'l/min', 0, 100);
+          if (ids.modtryk) o.scales.y3 = { type: 'linear', position: 'right', display: 'auto', title: { display: true, text: 'Modtryk ' + (box.dataset.modtrykEnhed || '') }, grid: { display: false } };
+          return o;
+        })() });
     }
 
     function drawTemp() {
@@ -919,7 +924,7 @@
     }
 
     function load() {
-      var all = [ids.gp1, ids.flow, ids.bt2, ids.bt12, ids.bt3, ids.beregnet, ids.dm, ids.hz, ids.prio].filter(Boolean).join(',');
+      var all = [ids.gp1, ids.modtryk, ids.flow, ids.bt2, ids.bt12, ids.bt3, ids.beregnet, ids.dm, ids.hz, ids.prio].filter(Boolean).join(',');
       fetch('api.php?ids=' + all + '&range=' + range, { credentials: 'same-origin' })
         .then(function (r) { return r.json(); })
         .then(function (j) { data = j; drawGp1(); drawTemp(); drawDm(); })

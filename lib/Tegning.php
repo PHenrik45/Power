@@ -115,7 +115,7 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
     $linje('M 780 390 L 420 390 L 420 250', $returFarve, 5, ' marker-end="url(#pil-' . ($varmeNu ? 'kold' : 'graa') . ')"');
     $foeler(720, 390, 'BT3', $vis($vk['bt3']), -32, 'Retur fra huset: ' . $navn($vk['bt3']));
     $o[] = '<circle cx="470" cy="390" r="15" class="komponent' . ($koerer || $num($vk['gp1']) > 0 ? ' aktiv' : '') . '"/><path d="M 462 382 L 480 390 L 462 398 Z" fill="var(--text)"/>';
-    $tekst(470, 424, 'GP1 ' . $vis($vk['gp1']), 'lille');
+    $tekst(470, 424, 'GP1 ' . $vis($vk['gp1']) . ($vk['modtryk'] !== null ? ' · modtryk ' . $vis($vk['modtryk']) : ''), 'lille');
     $o[] = '<rect x="600" y="380" width="34" height="20" rx="4" class="komponent"/>';
     $tekst(617, 394, 'BF1', 'lille');
     $tekst(617, 424, 'flow ' . $tal($flowNu, 1, 'l/min'), 'lille');
