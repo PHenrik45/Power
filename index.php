@@ -8,8 +8,8 @@ require __DIR__ . '/lib/Admin.php';
 require __DIR__ . '/lib/Eksport.php';
 require __DIR__ . '/lib/Tegning.php';
 
-$side  = in_array($_GET['side'] ?? '', ['alle', 'elpris', 'oversigt', 'historik', 'varmekreds', 'effektivitet', 'gulvvarme', 'indstillinger', 'temperaturer', 'ventilation'], true)
-    || ($_GET['side'] ?? '') === 'administration' && er_admin() ? $_GET['side'] : 'energilog';
+$side  = in_array($_GET['side'] ?? '', ['forside', 'energilog', 'alle', 'elpris', 'oversigt', 'historik', 'varmekreds', 'effektivitet', 'gulvvarme', 'indstillinger', 'temperaturer', 'ventilation'], true)
+    || ($_GET['side'] ?? '') === 'administration' && er_admin() ? $_GET['side'] : 'forside';
 $error = null;
 $points = $members = $alarms = $history = [];
 $lastCollect = null;
@@ -326,6 +326,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
   <?php if (offentlig() && !$spaerret): ?><span class="hint kun-visning">Kun visning</span><?php endif; ?>
   <?= adgang_dropdown('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>', 'projekt-menu') ?>
   <nav>
+    <a href="?side=forside" class="<?= $side === 'forside' ? 'on' : '' ?>">Forside</a>
     <a href="?side=energilog" class="<?= $side === 'energilog' ? 'on' : '' ?>">Energilog</a>
     <a href="?side=elpris" class="<?= $side === 'elpris' ? 'on' : '' ?>">Elpris</a>
     <a href="?side=oversigt" class="<?= $side === 'oversigt' ? 'on' : '' ?>">Nøgletal</a>
@@ -561,6 +562,18 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     </form>
     <?php endif; ?>
   </section>
+<?php elseif ($side === 'forside'):
+    $vk = heating_circuit_ids($points);
+    $num = fn(?int $id) => $id !== null && isset($points[$id]) && $points[$id]['value'] !== null ? (float)$points[$id]['value'] : null;
+    $flowNu = $num($vk['flow']) !== null ? $num($vk['flow']) * ($points[$vk['flow']]['unit'] === 'l/h' ? 1 / 60 : 1.0) : null;
+    $varmeNu = $vk['prio'] === null || $num($vk['prio']) === $vk['prio_varme'];
+?>
+  <section class="card forside">
+    <h2>Varmepumpen lige nu</h2>
+    <p class="hint">Forenklet tegning med de seneste målinger. Den aktive vej (varme eller varmtvand) er farvet: rød = varmt fremløb, blå = retur, lilla = kølekreds.
+      Hold musen over (eller tryk på) en føler for at se, hvilken parameter den kommer fra. Flere detaljer under <a href="?side=varmekreds">Varmekreds</a>.<?= viser_anden() ? ' Tegningen viser ' . h(husstand_beskrivelser()[nummer()] ?? 'den valgte husstand') . '.' : '' ?></p>
+    <div class="vk-tegning-wrap"><?= varmekreds_tegning($points, $vk, $varmeNu, $flowNu) ?></div>
+  </section>
 <?php elseif ($side === 'varmekreds'):
     $vk = heating_circuit_ids($points);
     $num = fn(?int $id) => $id !== null && $points[$id]['value'] !== null ? (float)$points[$id]['value'] : null;
@@ -660,11 +673,6 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <div class="tile"><div class="label">Min. / maks. fremløb</div><div class="value"><?= h($val($vk['min_fremlob'])) ?> / <?= h($val($vk['max_fremlob'])) ?></div><div class="sub">Min.: <?= h($nm($vk['min_fremlob'])) ?><br>Maks.: <?= h($nm($vk['max_fremlob'])) ?></div><?= $vm('fremlob') ?></div>
       <?php endif; ?>
     </div>
-
-    <h3>Varmekredsen lige nu</h3>
-    <p class="hint">Forenklet tegning med de seneste målinger. Den aktive vej (varme eller varmtvand) er farvet: rød = varmt fremløb, blå = retur, lilla = kølekreds.
-      Hold musen over (eller tryk på) en føler for at se, hvilken parameter den kommer fra.<?= viser_anden() ? ' Tegningen viser ' . h(husstand_beskrivelser()[nummer()] ?? 'den valgte husstand') . '.' : '' ?></p>
-    <div class="vk-tegning-wrap"><?= varmekreds_tegning($points, $vk, $varmeNu, $flowNu) ?></div>
 
     <h3>Pumpehastighed, flow og modtryk</h3>
     <p class="hint">Høj GP1 med lavt flow tyder på modstand i kredsen. Høj GP1 med stabilt højt flow betyder blot, at pumpen arbejder hårdt.
