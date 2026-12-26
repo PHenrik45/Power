@@ -98,7 +98,7 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
     $o[] = '<rect x="590" y="84" width="46" height="32" rx="5" class="komponent' . ($tilskudKw > 0 ? ' tilskud' : '') . '"/>';
     $tekst(613, 104, '⚡', 'lille');
     $tekst(613, 136, 'tilskud ' . $vis($id['tilskud']), 'lille');
-    $linje('M 636 100 L 780 100', $varmeFarve, 5, ' marker-end="url(#pil-varm)"');
+    $linje('M 636 100 L 780 100', $varmeFarve, 5, ' marker-end="url(#pil-' . ($varmeNu ? 'varm' : 'graa') . ')"');
     $foeler(712, 100, 'BT2', $vis($vk['bt2']), -32, 'Fremløb til huset: ' . $navn($vk['bt2']));
     if ($d122 !== null) {
         $tekst(613, 160, 'BT12 − BT2: ' . ($d122 > 0 ? '+' : '') . $tal($d122, 1, '°C'), 'lille');
@@ -110,15 +110,20 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
     $tekst(545, 256, 'top BT7 ' . $vis($id['bt7']), 'lille');
     $tekst(545, 276, 'BT6 ' . $vis($id['bt6']), 'lille');
     $linje('M 545 336 L 545 390', $vvRetur);
+    if ($vv) {
+        $tekst(545, 306, $koerer ? 'opvarmes nu' : 'varmtvand valgt', 'vv-tekst');
+    }
 
     // --- retur ---
-    $linje('M 780 390 L 420 390 L 420 250', $returFarve, 5, ' marker-end="url(#pil-' . ($varmeNu ? 'kold' : 'graa') . ')"');
+    // returen fra huset (grå under varmtvand) og den fælles retur fra beholderen/huset til kondensatoren
+    $linje('M 780 390 L 545 390', $returFarve, 5);
+    $linje('M 545 390 L 420 390 L 420 250', $varmeNu || $vv ? $KOLD : $INAKTIV, 5, ' marker-end="url(#pil-' . ($varmeNu || $vv ? 'kold' : 'graa') . ')"');
     $foeler(720, 390, 'BT3', $vis($vk['bt3']), -32, 'Retur fra huset: ' . $navn($vk['bt3']));
     $o[] = '<circle cx="470" cy="390" r="15" class="komponent' . ($koerer || $num($vk['gp1']) > 0 ? ' aktiv' : '') . '"/><path d="M 462 382 L 480 390 L 462 398 Z" fill="var(--text)"/>';
     $tekst(470, 424, 'GP1 ' . $vis($vk['gp1']) . ($vk['modtryk'] !== null ? ' · modtryk ' . $vis($vk['modtryk']) : ''), 'lille');
-    $o[] = '<rect x="600" y="380" width="34" height="20" rx="4" class="komponent"/>';
-    $tekst(617, 394, 'BF1', 'lille');
-    $tekst(617, 424, 'flow ' . $tal($flowNu, 1, 'l/min'), 'lille');
+    $o[] = '<rect x="496" y="380" width="34" height="20" rx="4" class="komponent"/>';
+    $tekst(513, 394, 'BF1', 'lille');
+    $tekst(513, 368, 'flow ' . $tal($flowNu, 1, 'l/min'), 'lille');
 
     // --- huset ---
     $o[] = '<path d="M 780 70 L 860 20 L 940 70 L 940 420 L 780 420 Z" class="hus"/>';
@@ -153,12 +158,18 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
                 . ' · data fra ' . date('d.m. H:i', $nyeste);
             $o[] = '<g class="foeler"><title>' . $e($titel) . '</title><rect x="806" y="222" width="108" height="40" rx="8" class="info gulv"/>';
             $tekst(860, 238, 'Gulvvarme' . ($gammel ? ' (' . date(date('Y-m-d', $nyeste) === date('Y-m-d') ? 'H:i' : 'd.m.', $nyeste) . ')' : ''), 'lille');
-            $tekst(860, 255, count($varmer) . ' af ' . count($rk) . ' varmer', 'gulv-tal');
+            $tekst(860, 255, count($varmer) . ' af ' . count($rk) . ($vv ? ' åbne' : ' varmer'), 'gulv-tal');
             $o[] = '</g>';
             if ($roer) {
-                $tekst(860, 430, 'fordelerrør: ' . count($roerVarm) . ' af ' . count($roer) . ' varmer', 'lille');
+                $tekst(860, 430, 'fordelerrør: ' . count($roerVarm) . ' af ' . count($roer) . ($vv ? ' åbne' : ' varmer'), 'lille');
             }
         }
+    }
+    // Varmtvandsproduktion: huset (og gulvvarmen) får ikke varme fra varmepumpen lige nu
+    if ($vv) {
+        $o[] = '<rect x="790" y="104" width="140" height="44" rx="8" class="vv-banner"/>';
+        $tekst(860, 122, 'Ingen varme til huset', 'vv-banner-tekst');
+        $tekst(860, 140, 'varmt vand produceres', 'vv-banner-lille');
     }
     $tekst(860, 412, 'ønsket fremløb ' . $vis($vk['beregnet']), 'lille');
     // ude

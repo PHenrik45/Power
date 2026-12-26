@@ -1574,7 +1574,7 @@ function heating_circuit_ids(array $points): array
             fn($id) => (int)!preg_match('/pumpe ?1|pump ?1|GP1/iu', $navn($id)) + (int)($id !== 8307)),
         'hz'   => find_point($points, 'kompressor_id', '/kompressor.*frekv|compressor.*freq/iu', ['Hz']),
         'dm'   => $pick('dm_id', '/gradminut|degree ?minut/iu', ['DM'], $ingen, true, '/start|tilskud|addition|diff|interval/iu'),
-        'prio' => $pick('prio_id', '/driftsprioritering|priority/iu', null,
+        'prio' => $pick('prio_id', '/driftsprioritering|\bprioritet\b|priority/iu', null,
             fn($id) => (int)empty($points[$id]['enum_values']), true, '/demand|behov|varmtvand|hot water/iu'),
     ];
     // talværdien for "Varme" i driftsprioriteringen (NIBE: 1)
