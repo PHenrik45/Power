@@ -1393,6 +1393,24 @@ function energilog(array $points): array
     $hasP = $prod || hourly_log_ids($points, 'prod');
     $sumUse  = fn(int $from) => $hasU ? array_sum(energy_hourly('use', $points, $from, $now)) : null;
     $sumProd = fn(int $from) => $hasP ? array_sum(energy_hourly('prod', $points, $from, $now)) : null;
+    // COP opdelt på varme (gulv) og varmtvand: energien hentes én gang fra den tidligste periode og summeres pr. periode
+    $opdFra = $first ?? strtotime(date('Y-01-01'));
+    $opdFra = max($opdFra, $now - 400 * 86400);
+    $opdelt = energi_opdelt($points, $opdFra, $now);
+    $delCop = function (?int $start) use ($opdelt, $opdFra): array {
+        $ud = [];
+        foreach ($opdelt as $k => $d) {
+            $e = $p = 0.0;
+            foreach ($d['el'] as $h => $kwh) {
+                if ($h >= ($start ?? $opdFra) && isset($d['prod'][$h])) {
+                    $e += (float)$kwh;
+                    $p += (float)$d['prod'][$h];
+                }
+            }
+            $ud[$k] = $e >= 0.05 ? $p / $e : null;
+        }
+        return $ud;
+    };
     $rows = [];
     // Ny pumpe: forbrugstælleren stod på højst 50 kWh, da målingerne startede
     $nyPumpe = $first !== null && $hasU && $use && counter_start_value($use, $points) <= 50;
@@ -1429,6 +1447,7 @@ function energilog(array $points): array
             'forbrug'   => $u,
             'produktion'=> $p,
             'cop'       => $u !== null && $p !== null && $u > 0.05 ? $p / $u : null,
+            'cop_dele'  => $delCop($start),
             'kr'        => $kr,
             'fra_start' => $fromStart && $start !== null,
         ];
@@ -2012,7 +2031,7 @@ function energilog_sammenlign(string $valg, int $egen): array
         }
         foreach ($el['rows'] as $r) {
             $s = &$sum[$r['label']];
-            $s ??= ['forbrug' => [], 'produktion' => [], 'kr' => [], 'ufuld' => 0];
+            $s ??= ['forbrug' => [], 'produktion' => [], 'kr' => [], 'ufuld' => 0, 'cop_varme' => [], 'cop_vv' => []];
             if ($r['label'] === 'I alt') {
                 continue; // husstandene er startet på forskellige tidspunkter
             }
@@ -2026,6 +2045,11 @@ function energilog_sammenlign(string $valg, int $egen): array
                     $s[$k][] = (float)$r[$k];
                 }
             }
+            foreach (['varme', 'vv'] as $k) {
+                if (($r['cop_dele'][$k] ?? null) !== null) {
+                    $s['cop_' . $k][] = (float)$r['cop_dele'][$k];
+                }
+            }
             unset($s);
         }
     }
@@ -2036,7 +2060,7 @@ function energilog_sammenlign(string $valg, int $egen): array
         $p = $gns($s['produktion']);
         $out[$label] = ['forbrug' => $u, 'produktion' => $p, 'kr' => $gns($s['kr']),
             'cop' => $u !== null && $p !== null && $u > 0.05 ? $p / $u : null, 'n' => count($s['forbrug']),
-            'ufuld' => $s['ufuld']];
+            'ufuld' => $s['ufuld'], 'cop_dele' => ['varme' => $gns($s['cop_varme']), 'vv' => $gns($s['cop_vv'])]];
     }
     $out['_effekt'] = ['kw' => $effekt ? array_sum($effekt) / count($effekt) : null, 'n' => count($effekt)];
     return $out;
