@@ -1557,6 +1557,7 @@ function heating_circuit_ids(array $points): array
         'gp1'  => $pick('gp1_id', '/\bGP1\b/u', ['%'],
             fn($id) => (int)!preg_match('/hastighed|speed/iu', $navn($id)) + 2 * (int)$points[$id]['writable']),
         'bt12' => $pick('bt12_id', '/\bBT12\b/u', ['°C'], $ingen),
+        'bt2'  => $pick('fremloeb_id', '/\bBT2\b/u', ['°C'], $ingen),
         'bt3'  => $pick('bt3_id', '/\bBT3\b/u', ['°C'], $ingen),
         // indstillinger: varmekurve (NIBE 0–15) og forskydning (−10…10); kun værdier i det interval kan vælges
         'kurve'      => $indstilling('kurve_id', PUMPE_INDSTILLINGER['kurve'], 0, 15),
