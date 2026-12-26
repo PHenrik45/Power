@@ -784,20 +784,26 @@
       if (start !== null) z.push([start, Date.now()]);
       return { zoner: z };
     }
-    // Kun ren varmedrift: punkter uden for varmedrift (varmtvand, fra, …) og de første 10 min efter
-    // et skift tilbage til varme (returen er stadig påvirket af beholderen) blankes ud.
-    var EFTERLOEB = 10 * 60 * 1000;
+    // Kun ren varmedrift: punkter uden for varmedrift (varmtvand, fra, …) samt 15 min før og 30 min efter
+    // (prioriteten registreres kun ved opsamling, og returen er længe om at falde til ro) blankes ud.
+    var FOER = 15 * 60 * 1000, EFTERLOEB = 30 * 60 * 1000;
     function ikkeVarme() {
       var s = ids.prio && find(ids.prio), kode = box.dataset.prioVarme;
       if (!s || kode === '' || kode === undefined) return null;
       kode = +kode;
       var z = [], start = null;
       s.data.forEach(function (p) {
-        if (p[1] !== null && p[1] !== kode && start === null) start = p[0];
+        if (p[1] !== null && p[1] !== kode && start === null) start = p[0] - FOER;
         if (p[1] === kode && start !== null) { z.push([start, p[0] + EFTERLOEB]); start = null; }
       });
       if (start !== null) z.push([start, Infinity]);
-      return z;
+      // overlappende perioder slås sammen (gennemgangen forudsætter sorterede, adskilte perioder)
+      var ud = [];
+      z.forEach(function (p) {
+        var s = ud[ud.length - 1];
+        if (s && p[0] <= s[1]) s[1] = Math.max(s[1], p[1]); else ud.push(p);
+      });
+      return ud;
     }
     function kunVarme(pts) {
       var z = ikkeVarme();
