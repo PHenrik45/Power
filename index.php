@@ -570,6 +570,9 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     $gp1Nu  = $num($vk['gp1']);
     $hzNu   = $num($vk['hz']);
     $diff   = $num($vk['bt12']) !== null && $num($vk['bt3']) !== null ? $num($vk['bt12']) - $num($vk['bt3']) : null;
+    // BT2 (fremløb til huset) mod BT3 (retur) – og BT12 (efter kondensatoren) mod BT2
+    $d23    = $num($vk['bt2']) !== null && $num($vk['bt3']) !== null ? $num($vk['bt2']) - $num($vk['bt3']) : null;
+    $d122   = $num($vk['bt12']) !== null && $num($vk['bt2']) !== null ? $num($vk['bt12']) - $num($vk['bt2']) : null;
     $kwNu   = kreds_effekt($flowNu, $diff);
     $varmeNu = $vk['prio'] === null || $num($vk['prio']) === $vk['prio_varme'];
     $vkDage = varmekreds_dage($vk, 30, $flowFaktor);
@@ -605,7 +608,9 @@ if (del_noegle() !== null) { ob_start('del_links'); }
             $ff = $v['flow'] !== null && isset($p[$v['flow']]) && $p[$v['flow']]['unit'] === 'l/h' ? 1 / 60 : 1.0;
             $fl = $num($v['flow']) !== null ? $num($v['flow']) * $ff : null;
             $d = $num($v['bt12']) !== null && $num($v['bt3']) !== null ? $num($v['bt12']) - $num($v['bt3']) : null;
-            return ['gp1' => $vl($v['gp1']), 'flow' => $f($fl, 1, 'l/min'), 'bt12' => $vl($v['bt12']), 'beregnet' => $vl($v['beregnet']), 'kurve' => $vl($v['kurve']) . ' / ' . $vl($v['offset']), 'fremlob' => $vl($v['min_fremlob']) . ' / ' . $vl($v['max_fremlob']), 'bt3' => $vl($v['bt3']),
+            $d23 = $num($v['bt2']) !== null && $num($v['bt3']) !== null ? $num($v['bt2']) - $num($v['bt3']) : null;
+            $d122 = $num($v['bt12']) !== null && $num($v['bt2']) !== null ? $num($v['bt12']) - $num($v['bt2']) : null;
+            return ['bt2' => $vl($v['bt2']), 'd23' => $f($d23, 1, '°C'), 'd122' => ($d122 !== null && $d122 > 0 ? '+' : '') . $f($d122, 1, '°C'),'gp1' => $vl($v['gp1']), 'flow' => $f($fl, 1, 'l/min'), 'bt12' => $vl($v['bt12']), 'beregnet' => $vl($v['beregnet']), 'kurve' => $vl($v['kurve']) . ' / ' . $vl($v['offset']), 'fremlob' => $vl($v['min_fremlob']) . ' / ' . $vl($v['max_fremlob']), 'bt3' => $vl($v['bt3']),
                 'diff' => $f($d, 1, '°C'), 'kw' => $f(kreds_effekt($fl, $d), 1, 'kW'), 'dm' => $vl($v['dm']), 'hz' => $vl($v['hz'])];
         });
     }
@@ -620,7 +625,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <button type="button" data-vrange="<?= $k ?>" class="<?= $k === '24h' ? 'on' : '' ?>"><?= $label ?></button>
     <?php endforeach; ?>
   </div>
-  <section class="card" id="varmekreds"<?php foreach (['gp1', 'bt12', 'bt3', 'beregnet', 'flow', 'hz', 'dm', 'prio'] as $k): ?> data-<?= $k ?>="<?= (int)$vk[$k] ?>"<?php endforeach; ?> data-prio-varme="<?= h((string)$vk['prio_varme']) ?>" data-flow-faktor="<?= h((string)$flowFaktor) ?>">
+  <section class="card" id="varmekreds"<?php foreach (['gp1', 'bt2', 'bt12', 'bt3', 'beregnet', 'flow', 'hz', 'dm', 'prio'] as $k): ?> data-<?= $k ?>="<?= (int)$vk[$k] ?>"<?php endforeach; ?> data-prio-varme="<?= h((string)$vk['prio_varme']) ?>" data-flow-faktor="<?= h((string)$flowFaktor) ?>">
     <h2>Varmekreds</h2>
     <p class="hint">Cirkulationspumpen GP1 regulerer selv sin hastighed efter anlæggets behov, så en høj hastighed (fx 80 %) er ikke i sig selv en fejl.
       Det vigtige er, hvor meget vand den får rundt (flowet) ved en given hastighed. Tallene vurderes kun, mens kompressoren kører på varme.</p>
@@ -632,11 +637,14 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <div class="tile" title="<?= h($nm($vk['gp1'])) ?>"><div class="label">GP1 hastighed</div><div class="value"><?= h($val($vk['gp1'])) ?></div><div class="sub">reguleres automatisk</div><?= $vm('gp1') ?></div>
       <div class="tile" title="<?= h($nm($vk['flow'])) ?>"><div class="label">Flow (BF1)</div><div class="value"><?= h($f($flowNu, 1, 'l/min')) ?></div><div class="sub"><?= $prNu !== null ? h($f($prNu, 1)) . ' l/min pr. 10 % GP1' . ($ref !== null ? ' · normalt ' . h($f($ref, 1)) : '') : '&nbsp;' ?></div><?= $vm('flow') ?></div>
       <div class="tile" title="<?= h($nm($vk['beregnet'])) ?>"><div class="label">Beregnet fremløb</div><div class="value"><?= h($val($vk['beregnet'])) ?></div><div class="sub"><?php
-        $bAfv = $num($vk['beregnet']) !== null && $num($vk['bt12']) !== null ? $num($vk['bt12']) - $num($vk['beregnet']) : null;
-        echo $bAfv === null ? 'ønsket efter varmekurven' : 'BT12 ligger ' . h($f(abs($bAfv), 1, '°C')) . ($bAfv >= 0 ? ' over' : ' under'); ?></div><?= $vm('beregnet') ?></div>
-      <div class="tile" title="<?= h($nm($vk['bt12'])) ?>"><div class="label">Fremløb (BT12)</div><div class="value"><?= h($val($vk['bt12'])) ?></div><?= $vm('bt12') ?></div>
+        $bRef = $vk['bt2'] ?? $vk['bt12'];   // pumpen styrer fremløbet (BT2) efter den beregnede værdi
+        $bAfv = $num($vk['beregnet']) !== null && $num($bRef) !== null ? $num($bRef) - $num($vk['beregnet']) : null;
+        echo $bAfv === null ? 'ønsket efter varmekurven' : ($vk['bt2'] !== null ? 'BT2' : 'BT12') . ' ligger ' . h($f(abs($bAfv), 1, '°C')) . ($bAfv >= 0 ? ' over' : ' under'); ?></div><?= $vm('beregnet') ?></div>
+      <div class="tile" title="<?= h($nm($vk['bt2'])) ?>"><div class="label">Fremløb (BT2)</div><div class="value"><?= h($val($vk['bt2'])) ?></div><div class="sub">vandet ud til varmesystemet</div><?= $vm('bt2') ?></div>
+      <div class="tile" title="<?= h($nm($vk['bt12'])) ?>"><div class="label">Kondensator fremløb (BT12)</div><div class="value"><?= h($val($vk['bt12'])) ?></div><div class="sub">lige efter kondensatoren</div><?= $vm('bt12') ?></div>
       <div class="tile" title="<?= h($nm($vk['bt3'])) ?>"><div class="label">Retur (BT3)</div><div class="value"><?= h($val($vk['bt3'])) ?></div><div class="sub">vandet tilbage fra varmesystemet</div><?= $vm('bt3') ?></div>
-      <div class="tile"><div class="label">BT12 − BT3</div><div class="value"><?= h($f($diff, 1, '°C')) ?></div><div class="sub">forskel fremløb/retur</div><?= $vm('diff') ?></div>
+      <div class="tile"><div class="label">BT2 − BT3</div><div class="value"><?= h($f($d23, 1, '°C')) ?></div><div class="sub">forskel fremløb/retur i huset</div><?= $vm('d23') ?></div>
+      <div class="tile"><div class="label">BT12 − BT2</div><div class="value"><?= h(($d122 !== null && $d122 > 0 ? '+' : '') . $f($d122, 1, '°C')) ?></div><div class="sub"><?= $d122 === null ? '&nbsp;' : ($d122 < -0.5 ? 'BT2 varmere end BT12 – tilskud (elpatron) varmer?' : ($d122 > 1.5 ? 'varmetab/opblanding mellem BT12 og BT2' : 'normalt lille forskel')) ?></div><?= $vm('d122') ?></div>
       <div class="tile"><div class="label">Varmeeffekt (beregnet)</div><div class="value"><?= h($f($kwNu, 1, 'kW')) ?></div><div class="sub">flow × temperaturforskel</div><?= $vm('kw') ?></div>
       <div class="tile" title="<?= h($nm($vk['dm'])) ?>"><div class="label">Gradminutter</div><div class="value"><?= h($val($vk['dm'])) ?></div><div class="sub">negativ = varmeunderskud</div><?= $vm('dm') ?></div>
       <div class="tile" title="<?= h($nm($vk['hz'])) ?>"><div class="label">Kompressor</div><div class="value"><?= h($val($vk['hz'])) ?></div><div class="sub"><?= $vk['prio'] !== null ? 'drift: ' . h(mb_strtolower($val($vk['prio']))) : '&nbsp;' ?></div><?= $vm('hz') ?></div>
@@ -656,8 +664,8 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     <div class="row" style="margin-top:18px">
       <h3 style="margin:0">Fremløb og retur</h3>
       <span class="ranges" role="group" aria-label="Visning" style="margin:0">
-        <button type="button" data-vview="diff" class="on">BT12 − BT3</button>
-        <button type="button" data-vview="temps">BT12, BT3 og beregnet</button>
+        <button type="button" data-vview="diff" class="on">BT2 − BT3 og BT12 − BT2</button>
+        <button type="button" data-vview="temps">Temperaturer</button>
       </span>
     </div>
     <p class="hint">Stor temperaturforskel: lavt flow i forhold til varmeeffekten. Meget lille forskel: højt flow eller lav varmeeffekt.
@@ -703,6 +711,8 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     <div class="table-wrap"><table class="vk-tabel">
       <thead><tr><th>Observation</th><th>Mulig forklaring</th></tr></thead>
       <tbody>
+        <tr><td>BT2 − BT3 (fremløb − retur)</td><td>Den rigtige ΔT over varmesystemet. Typisk 5–8 °C ved radiatorer og 3–5 °C ved gulvvarme; stor ΔT tyder på for lidt flow, lille ΔT på for meget flow eller lavt varmebehov</td></tr>
+        <tr><td>BT12 − BT2</td><td>Normalt tæt på 0. BT2 tydeligt varmere end BT12: tilskud (elpatron) varmer vandet. BT2 tydeligt koldere: varmetab eller opblanding (fx skifteventil mod varmtvand)</td></tr>
         <tr><td>Høj GP1 + lavt flow</td><td>Modstand eller begrænsning i vandkredsen (snavsfilter, luft, lukkede ventiler)</td></tr>
         <tr><td>Høj GP1 + stabilt højt flow</td><td>Pumpen arbejder hårdt, men der er ikke nødvendigvis en blokering</td></tr>
         <tr><td>Stor temperaturforskel</td><td>Lav gennemstrømning i forhold til varmeeffekten</td></tr>
