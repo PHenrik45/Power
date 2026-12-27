@@ -373,3 +373,7 @@ a.valg.on { background: var(--accent); border-color: var(--accent); color: #fff;
 #tegning-wrap.henter { opacity: .55; transition: opacity .2s; }
 .vk-tegning .sp-boks { fill: var(--card); stroke: #1ea672; stroke-dasharray: 4 3; }
 .vk-tegning .sp-tekst { fill: #1ea672; font-weight: 600; font-size: 12.5px; }
+.tl-afrim { background: #5bc0eb; }
+.vk-tegning .veksler.afrim { fill: #dff3fb; stroke: #5bc0eb; stroke-width: 2.5; }
+.vk-tegning .afrim-boks { fill: #dff3fb; stroke: #5bc0eb; stroke-width: 1.5; }
+.vk-tegning .afrim-tekst { fill: #1f7fa8; font-weight: 700; font-size: 12px; }
