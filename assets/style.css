@@ -377,3 +377,4 @@ a.valg.on { background: var(--accent); border-color: var(--accent); color: #fff;
 .vk-tegning .veksler.afrim { fill: #dff3fb; stroke: #5bc0eb; stroke-width: 2.5; }
 .vk-tegning .afrim-boks { fill: #dff3fb; stroke: #5bc0eb; stroke-width: 1.5; }
 .vk-tegning .afrim-tekst { fill: #1f7fa8; font-weight: 700; font-size: 12px; }
+.vk-tegning .vent-tekst { fill: var(--text); font-weight: 600; }

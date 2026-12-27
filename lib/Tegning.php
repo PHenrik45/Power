@@ -68,8 +68,13 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
 
     // --- luftside ---
     $o[] = '<rect x="12" y="60" width="150" height="200" rx="10" class="boks"/>';
-    $tekst(87, 82, 'Ventilationsluft', 'titel');
-    $tekst(87, 102, 'luftflow ' . $vis($id['luft']), 'lille');
+    $tekst(87, 80, 'Ventilationsluft', 'titel');
+    $tekst(87, 97, 'luftflow ' . $vis($id['luft']), 'lille');
+    if ($id['ventilator'] !== null) {
+        $o[] = '<g class="foeler"><title>' . $e('Ventilatorhastighed: ' . $navn($id['ventilator'])) . '</title>';
+        $tekst(87, 114, 'ventilator ' . $vis($id['ventilator']), 'lille vent-tekst');
+        $o[] = '</g>';
+    }
     $linje('M 30 130 L 220 130', $LUFT, 4, ' marker-end="url(#pil-luft)"');
     $foeler(95, 130, 'BT20', $vis($id['bt20']), 26, 'Udsugningsluft fra huset: ' . $navn($id['bt20']));
     $linje('M 220 220 L 30 220', $LUFT, 4, ' marker-end="url(#pil-luft)" stroke-dasharray="8 5"');
@@ -218,6 +223,10 @@ function tegning_ekstra_ids(array $points): array
         'bt6' => $fp('/\bBT6\b/u'), 'bt7' => $fp('/\bBT7\b/u'),
         'tilskud' => internal_addition_id($points),
         'afrim' => afrim_id($points),
+        // ventilatorens hastighed (S735: "Ventilatorhastighed udsugning", %); faktisk hastighed frem for indstilling
+        'ventilator' => ($v = opt_id('ventilator_id')) !== '' && isset($points[(int)$v]) ? (int)$v
+            : (array_values(array_filter(find_points($points, '/ventilator|blæser|\bfan\b|GQ2/iu', ['%']), fn($i) => !$points[$i]['writable']))[0]
+               ?? find_points($points, '/ventilator|blæser|\bfan\b|GQ2/iu', ['%'])[0] ?? null),
         // ekstra temperaturføler (S735: "Temperatur Føler1", id 50660) – vises ved huset, hvis den har data
         'foeler1' => isset($points[50660]) ? 50660 : find_point($points, '', '/temperatur ?føler ?1\b|temperature ?sensor ?1\b/iu', ['°C']),
     ];

@@ -54,6 +54,7 @@ const INDSTILLING_FELTER = [
         'prio_id'            => ['Varmekreds: driftsprioritering', 'id', ''],
         'modtryk_id'         => ['Varmekreds: modtryk GP1 (LIN-bus)', 'id', ''],
         'afrim_id'           => ['Afrimning (status, til/fra)', 'id', ''],
+        'ventilator_id'      => ['Ventilatorhastighed (%)', 'id', ''],
         'kurve_id'           => ['Varmekreds: varmekurve', 'id', ''],
         'offset_id'          => ['Varmekreds: forskydning', 'id', ''],
         'min_fremlob_id'     => ['Varmekreds: min. fremløb', 'id', ''],
