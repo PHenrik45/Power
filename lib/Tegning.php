@@ -57,7 +57,7 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
     // --- rammer ---
     $o[] = '<rect x="180" y="20" width="520" height="420" rx="14" class="kabinet"/>';
     $tekst(196, 42, 'Varmepumpe', 'titel', 'start');
-    $tekst(684, 42, $koerer ? 'Kompressor kører' . ($vv ? ' · varmtvand' : ($varmeNu ? ' · varme' : '')) : 'Kompressor står stille', 'status', 'end');
+    $tekst(300, 42, $koerer ? 'Kompressor kører' . ($vv ? ' · varmtvand' : ($varmeNu ? ' · varme' : '')) : 'Kompressor står stille', 'status', 'start');
 
     // --- luftside ---
     $o[] = '<rect x="12" y="60" width="150" height="200" rx="10" class="boks"/>';
@@ -92,6 +92,14 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
     $tekst(500, 104, '⚡', 'lille');
     $tekst(500, 136, 'tilskud ' . $vis($id['tilskud']), 'lille');
     $foeler(558, 100, 'BT2', $vis($vk['bt2']), -32, 'Fremløb (fælles, før skifteventilen): ' . $navn($vk['bt2']));
+    // ønsket (beregnet) fremløb som setpunkt lige over BT2
+    if ($vk['beregnet'] !== null) {
+        $sp = 'SP ' . $vis($vk['beregnet']);
+        $w = max(64, 8 + 7.2 * mb_strlen($sp));
+        $o[] = '<g class="foeler"><title>' . $e('Ønsket (beregnet) fremløb efter varmekurven: ' . $navn($vk['beregnet'])) . '</title>'
+            . '<rect x="' . (558 - $w / 2) . '" y="30" width="' . $w . '" height="20" rx="6" class="sp-boks"/>'
+            . '<text x="558" y="44" text-anchor="middle" class="sp-tekst">' . $e($sp) . '</text></g>';
+    }
     if ($d122 !== null) {
         $tekst(500, 160, 'BT2 − BT12: ' . ($d122 > 0 ? '+' : '') . $tal($d122, 1, '°C'), 'lille');
     }
@@ -167,7 +175,7 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
             $tekst(860, 255, count($varmer) . ' af ' . count($rk) . ($vv ? ' åbne' : ' varmer'), 'gulv-tal');
             $o[] = '</g>';
             if ($roer) {
-                $tekst(860, 430, 'fordelerrør: ' . count($roerVarm) . ' af ' . count($roer) . ($vv ? ' åbne' : ' varmer'), 'lille');
+                $tekst(860, 412, 'fordelerrør: ' . count($roerVarm) . ' af ' . count($roer) . ($vv ? ' åbne' : ' varmer'), 'lille');
             }
         }
     }
@@ -177,7 +185,6 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
         $tekst(860, 122, 'Ingen varme til huset', 'vv-banner-tekst');
         $tekst(860, 140, 'varmt vand produceres', 'vv-banner-lille');
     }
-    $tekst(860, 412, 'ønsket fremløb ' . $vis($vk['beregnet']), 'lille');
     // ude
     $o[] = '<rect x="12" y="290" width="150" height="64" rx="10" class="boks"/>';
     $tekst(87, 312, 'Ude BT1', 'lille');
