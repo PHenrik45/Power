@@ -333,6 +333,16 @@ function afrim_id(array $points): ?int
     if ($c !== '' && isset($points[(int)$c])) {
         return (int)$c;
     }
+    // En statusparameter med tilstanden "Afrimer" (S735: 1965 "Kompressormodul status") foretrækkes
+    $status = [];
+    foreach ($points as $id => $p) {
+        if (!empty($p['enum_values']) && preg_match('/"text"\s*:\s*"[^"]*(afrim|defrost)/iu', (string)$p['enum_values'])) {
+            $status[] = (int)$id;
+        }
+    }
+    if ($status) {
+        return in_array(1965, $status, true) ? 1965 : $status[0];
+    }
     $kand = [];
     foreach ($points as $id => $p) {
         $n = str_replace("\u{AD}", '', (string)$p['name']);
@@ -353,7 +363,17 @@ function afrim_aktiv(array $p, ?float $v): bool
     if ($v === null) {
         return false;
     }
-    foreach (json_decode((string)($p['enum_values'] ?? ''), true) ?: [] as $e) {
+    $enum = json_decode((string)($p['enum_values'] ?? ''), true) ?: [];
+    // statusparameter med flere tilstande: kun tilstanden "Afrimer"/"Defrost" tæller
+    if (array_filter($enum, fn($e) => preg_match('/afrim|defrost/iu', (string)($e['text'] ?? '')))) {
+        foreach ($enum as $e) {
+            if ((string)($e['value'] ?? '') === (string)(int)$v) {
+                return (bool)preg_match('/afrim|defrost/iu', (string)($e['text'] ?? ''));
+            }
+        }
+        return false;
+    }
+    foreach ($enum as $e) {
         if ((string)($e['value'] ?? '') === (string)(int)$v) {
             $t = mb_strtolower(trim((string)($e['text'] ?? '')));
             return !preg_match('/^(fra|off|nej|no|inaktiv|inactive|0)$/u', $t);
