@@ -53,6 +53,7 @@ const INDSTILLING_FELTER = [
         'dm_id'              => ['Varmekreds: gradminutter', 'id', ''],
         'prio_id'            => ['Varmekreds: driftsprioritering', 'id', ''],
         'modtryk_id'         => ['Varmekreds: modtryk GP1 (LIN-bus)', 'id', ''],
+        'afrim_id'           => ['Afrimning (status, til/fra)', 'id', ''],
         'kurve_id'           => ['Varmekreds: varmekurve', 'id', ''],
         'offset_id'          => ['Varmekreds: forskydning', 'id', ''],
         'min_fremlob_id'     => ['Varmekreds: min. fremløb', 'id', ''],
@@ -591,7 +592,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       <div class="tidslinje" aria-hidden="true"><?php foreach ($tidslinje as $st): ?><i class="tl-<?= h($st) ?>"></i><?php endforeach; ?><?php for ($i = count($tidslinje); $i < 288; $i++): ?><i class="tl-fremtid"></i><?php endfor; ?></div>
       <input type="range" id="tegning-slider" min="0" max="1440" step="5" value="<?= $start ?>" data-maks="<?= $maks ?>" aria-label="Tidspunkt">
       <div class="tidsakse"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
-      <div class="tl-forklaring"><span><i class="tl-varme"></i> varme til gulv/hus</span><span><i class="tl-vv"></i> varmtvand</span><span><i class="tl-stop"></i> stop</span>
+      <div class="tl-forklaring"><span><i class="tl-varme"></i> varme til gulv/hus</span><span><i class="tl-vv"></i> varmtvand</span><span><i class="tl-afrim"></i> afrimning</span><span><i class="tl-stop"></i> stop</span>
         <?php if ($live): ?><button type="button" class="btn" id="tegning-live">Live</button><?php endif; ?></div>
     </div>
     <p class="hint">Træk i slideren for at se anlægget på et tidligere tidspunkt; helt til højre i dag er live. Den aktive vej (varme eller varmtvand) er farvet: rød = varmt fremløb, blå = retur, lilla = kølekreds.

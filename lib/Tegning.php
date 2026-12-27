@@ -57,7 +57,14 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
     // --- rammer ---
     $o[] = '<rect x="180" y="20" width="520" height="420" rx="14" class="kabinet"/>';
     $tekst(196, 42, 'Varmepumpe', 'titel', 'start');
-    $tekst(300, 42, $koerer ? 'Kompressor kører' . ($vv ? ' · varmtvand' : ($varmeNu ? ' · varme' : '')) : 'Kompressor står stille', 'status', 'start');
+    $afId = $id['afrim'] ?? null;
+    $afrimer = $afId !== null && isset($points[$afId]) && afrim_aktiv($points[$afId], $num($afId));
+    if ($afrimer) {
+        $o[] = '<g class="foeler"><title>' . $e('Afrimning: ' . $navn($afId)) . '</title><rect x="196" y="256" width="78" height="22" rx="6" class="afrim-boks"/>';
+        $tekst(235, 271, '❄ afrimer', 'afrim-tekst');
+        $o[] = '</g>';
+    }
+    $tekst(300, 42, $afrimer ? 'Afrimning i gang' : ($koerer ? 'Kompressor kører' . ($vv ? ' · varmtvand' : ($varmeNu ? ' · varme' : '')) : 'Kompressor står stille'), $afrimer ? 'afrim-tekst' : 'status', 'start');
 
     // --- luftside ---
     $o[] = '<rect x="12" y="60" width="150" height="200" rx="10" class="boks"/>';
@@ -75,7 +82,7 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
     $linje('M 400 230 L 250 230', $kf, 3, ' stroke-dasharray="6 4"');   // kondensator → ekspansionsventil → fordamper
     $o[] = '<path d="M 316 222 L 334 238 M 316 238 L 334 222" stroke="' . $kf . '" stroke-width="3"/>';
     $tekst(325, 256, 'ekspansionsventil', 'lille');
-    $o[] = '<rect x="220" y="80" width="30" height="170" rx="6" class="veksler"/>';
+    $o[] = '<rect x="220" y="80" width="30" height="170" rx="6" class="veksler' . ($afrimer ? ' afrim' : '') . '"/>';
     $tekst(235, 72, 'Fordamper', 'lille');
     $o[] = '<circle cx="330" cy="120" r="34" class="komponent' . ($koerer ? ' aktiv' : '') . '"/>';
     $tekst(330, 172, 'Kompressor', 'lille');
@@ -210,6 +217,7 @@ function tegning_ekstra_ids(array $points): array
         'luft' => $fp('/luftflow|air ?flow/iu', ['m³/h', 'm3/h']),
         'bt6' => $fp('/\bBT6\b/u'), 'bt7' => $fp('/\bBT7\b/u'),
         'tilskud' => internal_addition_id($points),
+        'afrim' => afrim_id($points),
         // ekstra temperaturføler (S735: "Temperatur Føler1", id 50660) – vises ved huset, hvis den har data
         'foeler1' => isset($points[50660]) ? 50660 : find_point($points, '', '/temperatur ?føler ?1\b|temperature ?sensor ?1\b/iu', ['°C']),
     ];
@@ -272,6 +280,9 @@ function tegning_tidslinje(array $points, int $t0, int $t1): array
     };
     $prio = $hent($vk['prio']);
     $hz = $hent($vk['hz']);
+    $afId = afrim_id($points);
+    $af = $hent($afId);
+    $ia = 0;
     $vaerdi = function (array $s, int &$i, int $t): ?float {
         while ($i + 1 < count($s) && $s[$i + 1][0] <= $t) {
             $i++;
@@ -285,7 +296,10 @@ function tegning_tidslinje(array $points, int $t0, int $t1): array
         $m = $t + 150;
         $h = $vaerdi($hz, $ih, $m);
         $p = $vaerdi($prio, $ip, $m);
-        if ($h === null && $p === null) {
+        $a = $af ? $vaerdi($af, $ia, $m) : null;
+        if ($a !== null && afrim_aktiv($points[$afId], $a)) {
+            $ud[] = 'afrim';
+        } elseif ($h === null && $p === null) {
             $ud[] = 'ingen';
         } elseif ($h !== null && $h < 1) {
             $ud[] = 'stop';
@@ -298,4 +312,43 @@ function tegning_tidslinje(array $points, int $t0, int $t1): array
         }
     }
     return $ud;
+}
+
+/**
+ * Parameteren der viser afrimning: valgt under Indstillinger ('afrim_id'), ellers en ikke-skrivbar parameter
+ * med afrimning/defrost i navnet (ikke tællere, tider, temperaturer eller indstillinger).
+ */
+function afrim_id(array $points): ?int
+{
+    $c = opt_id('afrim_id');
+    if ($c !== '' && isset($points[(int)$c])) {
+        return (int)$c;
+    }
+    $kand = [];
+    foreach ($points as $id => $p) {
+        $n = str_replace("\u{AD}", '', (string)$p['name']);
+        if ($p['writable'] || !preg_match('/afrim|defrost/iu', $n)
+            || preg_match('/tid|time|interval|antal|count|temp|°|grænse|limit|indstil|setting|start|stop|min|max|sidste|last/iu', $n)) {
+            continue;
+        }
+        // foretræk tilstande (enum) og til/fra-værdier
+        $kand[(int)$id] = empty($p['enum_values']) ? 1 : 0;
+    }
+    asort($kand);
+    return $kand ? (int)array_key_first($kand) : null;
+}
+
+/** Er værdien $v for afrimningsparameteren "aktiv"? */
+function afrim_aktiv(array $p, ?float $v): bool
+{
+    if ($v === null) {
+        return false;
+    }
+    foreach (json_decode((string)($p['enum_values'] ?? ''), true) ?: [] as $e) {
+        if ((string)($e['value'] ?? '') === (string)(int)$v) {
+            $t = mb_strtolower(trim((string)($e['text'] ?? '')));
+            return !preg_match('/^(fra|off|nej|no|inaktiv|inactive|0)$/u', $t);
+        }
+    }
+    return $v != 0.0;
 }
