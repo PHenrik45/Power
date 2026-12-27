@@ -121,6 +121,16 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
     $tekst(513, 394, 'BF1', 'lille');
     $tekst(513, 368, 'flow ' . $tal($flowNu, 1, 'l/min'), 'lille');
 
+    // --- ekstra føler lige ved siden af huset ---
+    $f1 = $id['foeler1'] ?? null;
+    $harF1 = $f1 !== null && isset($points[$f1]) && $points[$f1]['value'] !== null;
+    if ($harF1) {
+        $o[] = '<g class="foeler"><title>' . $e($navn($f1)) . '</title><rect x="952" y="150" width="96" height="64" rx="8" class="boks"/>';
+        $tekst(1000, 170, 'Føler1', 'lille');
+        $tekst(1000, 196, $vis($f1), 'vaerdi');
+        $o[] = '</g>';
+    }
+
     // --- huset ---
     $o[] = '<path d="M 780 70 L 860 20 L 940 70 L 940 420 L 780 420 Z" class="hus"/>';
     $tekst(860, 92, 'Huset', 'titel');
@@ -179,7 +189,7 @@ function varmekreds_tegning(array $points, array $vk, bool $varmeNu, ?float $flo
         $defs .= '<marker id="pil-' . $k . '" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="' . $c . '"/></marker>';
     }
     $defs .= '</defs>';
-    return '<svg class="vk-tegning" viewBox="0 0 950 450" role="img" aria-label="Tegning af varmepumpens kredse med aktuelle målinger">'
+    return '<svg class="vk-tegning" viewBox="0 0 ' . ($harF1 ? 1056 : 950) . ' 450" role="img" aria-label="Tegning af varmepumpens kredse med aktuelle målinger">'
         . $defs . implode('', $o) . '</svg>';
 }
 
@@ -193,6 +203,8 @@ function tegning_ekstra_ids(array $points): array
         'luft' => $fp('/luftflow|air ?flow/iu', ['m³/h', 'm3/h']),
         'bt6' => $fp('/\bBT6\b/u'), 'bt7' => $fp('/\bBT7\b/u'),
         'tilskud' => internal_addition_id($points),
+        // ekstra temperaturføler (S735: "Temperatur Føler1", id 50660) – vises ved huset, hvis den har data
+        'foeler1' => isset($points[50660]) ? 50660 : find_point($points, '', '/temperatur ?føler ?1\b|temperature ?sensor ?1\b/iu', ['°C']),
     ];
 }
 
