@@ -42,6 +42,7 @@ function dash_besked(string $tekst): array
 dashboard_fliser([
     'noegletal' => [
         'titel'    => 'Varmepumpe',
+        'ikon'     => 'flamme',
         'type'     => 'liste',
         'str'      => '1x2',
         'interval' => 300,
@@ -62,6 +63,7 @@ dashboard_fliser([
     ],
     'elpris' => [
         'titel'    => 'Elpris i dag',
+        'ikon'     => 'lyn',
         'type'     => 'graf',
         'str'      => '2x1',
         'interval' => 900,
@@ -113,6 +115,7 @@ dashboard_fliser([
     ],
     'alarmer' => [
         'titel'    => 'Varmepumpe-alarmer',
+        'ikon'     => 'alarm',
         'type'     => 'tekst',
         'interval' => 300,
         'adgang'   => true,
@@ -128,12 +131,12 @@ dashboard_fliser([
             if ($aktive) {
                 $foerste = $aktive[0];
                 $flere = count($aktive) > 1 ? ' (+' . (count($aktive) - 1) . ' mere)' : '';
-                return ['tekst' => trim((string)$foerste['header']) . $flere, 'undertekst' => 'siden ' . date('d.m. H:i', (int)$foerste['created']) . ' · ' . $hentet, 'status' => 'fejl'];
+                return ['tekst' => trim((string)$foerste['header']) . $flere, 'undertekst' => 'siden ' . date('d.m. H:i', (int)$foerste['created']) . ' · ' . $hentet, 'status' => 'fejl', 'ikon' => 'alarm'];
             }
             if ($sidst === 0 || time() - $sidst > 3600) {
-                return ['tekst' => 'Ingen nye data', 'undertekst' => $hentet, 'status' => 'advarsel'];
+                return ['tekst' => 'Ingen nye data', 'undertekst' => $hentet, 'status' => 'advarsel', 'ikon' => 'ur'];
             }
-            return ['tekst' => 'Ingen alarmer', 'undertekst' => $hentet, 'status' => 'ok'];
+            return ['tekst' => 'Ingen alarmer', 'undertekst' => $hentet, 'status' => 'ok', 'ikon' => 'ok'];
         },
     ],
 ]);
