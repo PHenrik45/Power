@@ -39,6 +39,66 @@ function dash_besked(string $tekst): array
     return ['tekst' => $tekst, 'status' => 'advarsel', 'linjer' => [['tekst' => $tekst]], 'vaerdi' => '–', 'punkter' => []];
 }
 
+/**
+ * Varmepumpens tal for én husstand: COP for gulvvarme og elforbrug det seneste døgn, og nu-værdierne
+ * for beregnet fremløb, kompressorfrekvens og BT2 − BT3. Manglende tal er null.
+ */
+function dash_varmepumpe(int $nr): array
+{
+    static $cache = [];
+    return $cache[$nr] ??= med_nummer($nr, function (): array {
+        $points = load_points();
+        $nu = time();
+        $vk = heating_circuit_ids($points);
+        $v = fn(?int $id) => $id !== null && isset($points[$id]) && $points[$id]['value'] !== null ? (float)$points[$id]['value'] : null;
+        $el = energy_hourly('use', $points, $nu - 86400, $nu);
+        $varme = energi_opdelt($points, $nu - 86400, $nu)['varme'] ?? ['el' => [], 'prod' => []];
+        $e = $p = 0.0;
+        foreach ($varme['el'] as $h => $kwh) {
+            if (isset($varme['prod'][$h])) {
+                $e += (float)$kwh;
+                $p += (float)$varme['prod'][$h];
+            }
+        }
+        $bt2 = $v($vk['bt2']);
+        $bt3 = $v($vk['bt3']);
+        return [
+            'cop_gulv' => $e >= 0.05 ? $p / $e : null,
+            'el_doegn' => $el ? array_sum($el) : null,
+            'beregnet' => $v($vk['beregnet']),
+            'hz'       => $v($vk['hz']),
+            'bt2_bt3'  => $bt2 !== null && $bt3 !== null ? $bt2 - $bt3 : null,
+        ];
+    });
+}
+
+/** Gennemsnittet af de andre husstande (kun dem, der har tallet): COP gulv og beregnet fremløb; n = flest husstande i et tal. */
+function dash_andre_gns(int $egen): array
+{
+    $sum = ['cop_gulv' => [], 'beregnet' => []];
+    foreach (husstande() as $nr) {
+        if ($nr === $egen) {
+            continue;
+        }
+        try {
+            $d = dash_varmepumpe($nr);
+        } catch (Throwable $e) {
+            error_log('dashboard andre ' . $nr . ': ' . $e->getMessage());
+            continue;
+        }
+        foreach ($sum as $k => $_) {
+            if ($d[$k] !== null) {
+                $sum[$k][] = $d[$k];
+            }
+        }
+    }
+    $ud = ['n' => max(array_map('count', $sum))];
+    foreach ($sum as $k => $vals) {
+        $ud[$k] = $vals ? array_sum($vals) / count($vals) : null;
+    }
+    return $ud;
+}
+
 dashboard_fliser([
     'noegletal' => [
         'titel'    => 'Varmepumpe',
@@ -51,14 +111,22 @@ dashboard_fliser([
             if (($besked = dash_klar($b)) !== null) {
                 return dash_besked($besked);
             }
-            $points = load_points();
-            $linjer = [];
-            foreach (keyfig_tiles($points, keyfig_selection($points)) as $t) {
-                $linjer[] = ['tekst' => $t['label'], 'vaerdi' => $t['value']];
-            }
+            $egen = dash_varmepumpe(Nummer::get());
+            $andre = dash_andre_gns(Nummer::get());
+            $f = fn(?float $v, int $d = 1, string $e = '') => $v === null ? '–' : number_format($v, $d, ',', '.') . $e;
+            $mod = fn(string $k, int $d, string $e = '') => $andre[$k] !== null ? ' · andre ' . $f($andre[$k], $d, $e) : '';
             $sidst = (int)(meta_get('last_collect') ?? 0);
             $gammel = $sidst > 0 && time() - $sidst > 3600;
-            return ['linjer' => $linjer ?: [['tekst' => 'Ingen nøgletal valgt']], 'status' => $gammel ? 'advarsel' : 'neutral'];
+            return [
+                'linjer' => [
+                    ['tekst' => 'COP gulv, døgn' . $mod('cop_gulv', 2), 'vaerdi' => $f($egen['cop_gulv'], 2), 'ikon' => 'flamme'],
+                    ['tekst' => 'Elforbrug, døgn', 'vaerdi' => $f($egen['el_doegn'], 1, ' kWh'), 'ikon' => 'stik'],
+                    ['tekst' => 'Beregnet fremløb' . $mod('beregnet', 1, '°'), 'vaerdi' => $f($egen['beregnet'], 1, '°'), 'ikon' => 'temperatur'],
+                    ['tekst' => 'Kompressor', 'vaerdi' => $f($egen['hz'], 0, ' Hz'), 'ikon' => 'blaeser'],
+                    ['tekst' => 'BT2 − BT3', 'vaerdi' => $f($egen['bt2_bt3'], 1, ' °C'), 'ikon' => 'draabe'],
+                ],
+                'status' => $gammel ? 'advarsel' : 'neutral',
+            ];
         },
     ],
     'elpris' => [
