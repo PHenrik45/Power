@@ -165,13 +165,22 @@ dashboard_fliser([
             $snit = array_sum($priser) / count($priser);
             $kommende = array_filter($priser, fn($h) => $h >= $nuTs, ARRAY_FILTER_USE_KEY);
             $billigst = $kommende ? array_keys($kommende, min($kommende))[0] : null;
+            $kr = fn(float $v) => number_format($v, 2, ',', '.');
+            $minP = min($priser);
+            $minH = array_keys($priser, $minP)[0];
+            $maksP = max($priser);
+            $maksH = array_keys($priser, $maksP)[0];
             $status = $nu === null ? 'neutral' : ($nu >= $snit * 1.2 ? 'advarsel' : ($nu <= $snit * 0.85 ? 'ok' : 'neutral'));
             $ud = [
                 'punkter' => $punkter,
                 'form'    => 'soejler',
                 'vaerdi'  => $nu !== null ? round($nu, 2) : '–',
                 'enhed'   => 'kr/kWh',
-                'tekst'   => $billigst !== null ? 'billigst ' . date('H', $billigst) . '–' . date('H', $billigst + 3600) : '',
+                'tekst'   => implode(' · ', array_filter([
+                    'min ' . $kr($minP) . ' kl. ' . date('H', $minH),
+                    'maks ' . $kr($maksP) . ' kl. ' . date('H', $maksH),
+                    $billigst !== null && $billigst !== $minH ? 'billigst herfra ' . date('H', $billigst) . '–' . date('H', $billigst + 3600) : '',
+                ])),
                 'status'  => $status,
                 'min'     => 0,
             ];
