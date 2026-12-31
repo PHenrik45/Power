@@ -52,18 +52,23 @@ function dash_varmepumpe(int $nr): array
         $vk = heating_circuit_ids($points);
         $v = fn(?int $id) => $id !== null && isset($points[$id]) && $points[$id]['value'] !== null ? (float)$points[$id]['value'] : null;
         $el = energy_hourly('use', $points, $nu - 86400, $nu);
-        $varme = energi_opdelt($points, $nu - 86400, $nu)['varme'] ?? ['el' => [], 'prod' => []];
-        $e = $p = 0.0;
-        foreach ($varme['el'] as $h => $kwh) {
-            if (isset($varme['prod'][$h])) {
-                $e += (float)$kwh;
-                $p += (float)$varme['prod'][$h];
+        $dele = energi_opdelt($points, $nu - 86400, $nu);
+        // COP for én del (varme eller vv) over døgnet: kun timer, hvor både el og produktion kendes
+        $cop = function (string $del) use ($dele): ?float {
+            $e = $p = 0.0;
+            foreach ($dele[$del]['el'] ?? [] as $h => $kwh) {
+                if (isset($dele[$del]['prod'][$h])) {
+                    $e += (float)$kwh;
+                    $p += (float)$dele[$del]['prod'][$h];
+                }
             }
-        }
+            return $e >= 0.05 ? $p / $e : null;
+        };
         $bt2 = $v($vk['bt2']);
         $bt3 = $v($vk['bt3']);
         return [
-            'cop_gulv' => $e >= 0.05 ? $p / $e : null,
+            'cop_gulv' => $cop('varme'),
+            'cop_vv'   => $cop('vv'),
             'el_doegn' => $el ? array_sum($el) : null,
             'beregnet' => $v($vk['beregnet']),
             'hz'       => $v($vk['hz']),
@@ -72,10 +77,10 @@ function dash_varmepumpe(int $nr): array
     });
 }
 
-/** Gennemsnittet af de andre husstande (kun dem, der har tallet): COP gulv og beregnet fremløb; n = flest husstande i et tal. */
+/** Gennemsnittet af de andre husstande (kun dem, der har tallet): COP gulv, COP varmtvand og beregnet fremløb; n = flest husstande i et tal. */
 function dash_andre_gns(int $egen): array
 {
-    $sum = ['cop_gulv' => [], 'beregnet' => []];
+    $sum = ['cop_gulv' => [], 'cop_vv' => [], 'beregnet' => []];
     foreach (husstande() as $nr) {
         if ($nr === $egen) {
             continue;
@@ -120,6 +125,7 @@ dashboard_fliser([
             return [
                 'linjer' => [
                     ['tekst' => 'COP gulv, døgn' . $mod('cop_gulv', 2), 'vaerdi' => $f($egen['cop_gulv'], 2), 'ikon' => 'flamme'],
+                    ['tekst' => 'COP varmtvand, døgn' . $mod('cop_vv', 2), 'vaerdi' => $f($egen['cop_vv'], 2), 'ikon' => 'draabe'],
                     ['tekst' => 'Elforbrug, døgn', 'vaerdi' => $f($egen['el_doegn'], 1, ' kWh'), 'ikon' => 'stik'],
                     ['tekst' => 'Beregnet fremløb' . $mod('beregnet', 1, '°'), 'vaerdi' => $f($egen['beregnet'], 1, '°'), 'ikon' => 'temperatur'],
                     ['tekst' => 'Kompressor', 'vaerdi' => $f($egen['hz'], 0, ' Hz'), 'ikon' => 'blaeser'],
