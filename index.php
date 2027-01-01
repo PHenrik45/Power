@@ -1220,36 +1220,25 @@ if (del_noegle() !== null) { ob_start('del_links'); }
 
   <section class="card">
     <h2 id="pris-titel">Elpris lige nu</h2>
-    <?php $minDiv = fn(string $id) => sammenlign_egen() ? '<div class="sub mine" id="' . $id . '-min" data-etiket="' . h(min_etiket()) . '">' . h(min_etiket()) . ': –</div>' : ''; ?>
-    <div class="tiles" id="pris-dag" hidden>
-      <div class="tile"><div class="label">Gns. elpris (inkl. alt)</div><div class="value" id="dag-snit">–</div></div>
-      <div class="tile"><div class="label">Billigste time</div><div class="value" id="dag-min">–</div></div>
-      <div class="tile"><div class="label">Dyreste time</div><div class="value" id="dag-max">–</div></div>
-      <div class="tile"><div class="label">Forbrug</div><div class="value" id="dag-kwh">–</div><?= $minDiv('dag-kwh') ?></div>
-      <div class="tile"><div class="label">Pris</div><div class="value" id="dag-kr">–</div><?= $minDiv('dag-kr') ?></div>
-      <div class="tile"><div class="label">Betalt kr/kWh</div><div class="value" id="dag-krkwh">–</div><?= $minDiv('dag-krkwh') ?></div>
-    </div>
-    <div id="pris-live">
     <div class="tiles">
-      <div class="tile"><div class="label">Pris nu (inkl. moms, afgifter og tariffer)</div>
-        <div class="value"><?= $nu ? $kr((float)$nu['total']) . ' kr/kWh' : '–' ?></div></div>
+      <div class="tile"><div class="label" id="pris-nu-label">Pris nu (inkl. moms, afgifter og tariffer)</div>
+        <div class="value" id="pris-nu"><?= $nu ? $kr((float)$nu['total']) . ' kr/kWh' : '–' ?></div></div>
       <?php if ($billigst !== null): ?>
-      <div class="tile"><div class="label">Billigste kommende time</div>
-        <div class="value"><?= h(date('H', $billigst)) ?>–<?= h(date('H', $billigst + 3600)) ?> · <?= $kr((float)$priser[$billigst]['total']) ?> kr</div></div>
+      <div class="tile"><div class="label" id="billigst-label">Billigste kommende time</div>
+        <div class="value" id="billigst"><?= h(date('H', $billigst)) ?>–<?= h(date('H', $billigst + 3600)) ?> · <?= $kr((float)$priser[$billigst]['total']) ?> kr</div></div>
       <?php endif; ?>
-      <div class="tile"><div class="label">Forbrug i dag</div><div class="value" id="sum-today-kwh">–</div><?php if (sammenlign_egen()): ?><div class="sub mine" id="sum-today-kwh-min" data-etiket="<?= h(min_etiket()) ?>"><?= h(min_etiket()) ?>: –</div><?php endif; ?></div>
-      <div class="tile"><div class="label">Pris i dag</div><div class="value" id="sum-today-kr">–</div><?php if (sammenlign_egen()): ?><div class="sub mine" id="sum-today-kr-min" data-etiket="<?= h(min_etiket()) ?>"><?= h(min_etiket()) ?>: –</div><?php endif; ?></div>
-      <div class="tile"><div class="label">Pris denne måned</div><div class="value" id="sum-month-kr">–</div><?php if (sammenlign_egen()): ?><div class="sub mine" id="sum-month-kr-min" data-etiket="<?= h(min_etiket()) ?>"><?= h(min_etiket()) ?>: –</div><?php endif; ?></div>
+      <div class="tile"><div class="label" id="sum-today-kwh-label">Forbrug i dag</div><div class="value" id="sum-today-kwh">–</div><?php if (sammenlign_egen()): ?><div class="sub mine" id="sum-today-kwh-min" data-etiket="<?= h(min_etiket()) ?>"><?= h(min_etiket()) ?>: –</div><?php endif; ?></div>
+      <div class="tile"><div class="label" id="sum-today-kr-label">Pris i dag</div><div class="value" id="sum-today-kr">–</div><?php if (sammenlign_egen()): ?><div class="sub mine" id="sum-today-kr-min" data-etiket="<?= h(min_etiket()) ?>"><?= h(min_etiket()) ?>: –</div><?php endif; ?></div>
+      <div class="tile"><div class="label" id="sum-month-kr-label">Pris denne måned</div><div class="value" id="sum-month-kr">–</div><?php if (sammenlign_egen()): ?><div class="sub mine" id="sum-month-kr-min" data-etiket="<?= h(min_etiket()) ?>"><?= h(min_etiket()) ?>: –</div><?php endif; ?></div>
     </div>
     <?php if ($nu): ?>
-    <p class="hint">
+    <p class="hint" id="pris-nu-forkl">
       Prisen nu: spot <?= $kr((float)$nu['spot'], 3) ?> + nettarif <?= $kr((float)$nu['nettarif'], 3) ?>
       + systemtarif <?= $kr((float)$nu['systemtarif'], 3) ?> + transmission <?= $kr((float)$nu['transmission'], 3) ?>
       + elafgift <?= $kr((float)$nu['elafgift'], 3) ?> + tillæg <?= $kr((float)$nu['tillaeg'], 3) ?> kr/kWh
       plus <?= (int)round($es['moms'] * 100) ?> % moms.
     </p>
     <?php endif; ?>
-    </div>
   </section>
 
   <section class="card">
