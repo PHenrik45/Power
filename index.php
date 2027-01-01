@@ -949,7 +949,13 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     <?php endif; ?>
   </section>
 <?php elseif ($side === 'energilog'):
-    $el = energilog($points);
+    $iDag = date('Y-m-d');
+    $dato = (string)($_GET['dato'] ?? '');
+    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $dato, $m) || !checkdate((int)$m[2], (int)$m[3], (int)$m[1]) || $dato > $iDag) {
+        $dato = $iDag;
+    }
+    $elDag = $dato === $iDag ? null : strtotime($dato . ' 00:00');
+    $el = energilog($points, $elDag);
     $f = fn(?float $v, int $d = 1) => $v === null ? '–' : number_format($v, $d, ',', '.');
     $fk = fn(?float $v) => $v === null ? '–' : number_format($v, $v >= 100 ? 0 : 1, ',', '.') . ' kWh';
     $names = fn(array $ids) => implode(' + ', array_map(fn($i) => $points[$i]['name'] . " ($i)", $ids));
@@ -968,7 +974,12 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     if (!($sValg === 'gns' && $andre) && !(ctype_digit($sValg) && in_array((int)$sValg, $andre, true))) {
         $sValg = '';
     }
-    $sam = $sValg !== '' ? energilog_sammenlign($sValg, nummer()) : [];
+    $sam = $sValg !== '' ? energilog_sammenlign($sValg, nummer(), $elDag) : [];
+    // Links bevarer både dato og sammenligning
+    $elUrl = fn(string $d, string $s) => '?side=energilog' . ($d !== $iDag ? '&dato=' . $d : '') . ($s !== '' ? '&sammen=' . $s : '');
+    $forrige = date('Y-m-d', strtotime('-1 day', strtotime($dato)));
+    $naeste = date('Y-m-d', strtotime('+1 day', strtotime($dato)));
+    $dTxt = date('j/n', strtotime($dato));
     $samNavn = $sValg === 'gns' ? 'gns. af andre husstande' : ($sValg !== '' ? $husNavn((int)$sValg) : '');
     $ikonGulT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 1.5 21h21z" fill="#e0b000" stroke="#a07c00" stroke-width="1" stroke-linejoin="round"/><path d="M12 9v5.5" stroke="#1d1d1d" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.3" fill="#1d1d1d"/></svg>';
     $pct = function (?float $egen, ?float $anden): string {
@@ -982,11 +993,23 @@ if (del_noegle() !== null) { ob_start('del_links'); }
   <section class="card energilog">
     <h2>Energilog</h2>
     <p class="hint">Hvor meget strøm varmepumpen har brugt, og hvor meget varme den har produceret – samme tal som energiloggen i appen.</p>
+    <form class="hist-nav" method="get">
+      <input type="hidden" name="side" value="energilog">
+      <?php if ($sValg !== ''): ?><input type="hidden" name="sammen" value="<?= h($sValg) ?>"><?php endif; ?>
+      <a class="btn" href="<?= h($elUrl($forrige, $sValg)) ?>" aria-label="Forrige dag">‹</a>
+      <input type="date" name="dato" value="<?= h($dato) ?>" max="<?= h($iDag) ?>" onchange="this.form.submit()">
+      <?php if ($naeste <= $iDag): ?><a class="btn" href="<?= h($elUrl($naeste, $sValg)) ?>" aria-label="Næste dag">›</a><?php endif; ?>
+      <?php if ($dato !== $iDag): ?><a class="btn" href="<?= h($elUrl($iDag, $sValg)) ?>">I dag</a><?php endif; ?>
+      <noscript><button type="submit">Vis</button></noscript>
+    </form>
+    <?php if ($elDag !== null): ?>
+    <p class="hint">Viser tal til og med <?= h(date('j/n Y', $elDag)) ?>: dagen, ugen, måneden og året frem til og med dagen.</p>
+    <?php endif; ?>
     <?php if ($andre): ?>
     <nav class="sammen-valg" aria-label="Sammenlign med">
       <strong>Sammenlign med</strong>
       <?php foreach (['' => 'Ingen', 'gns' => 'Gennemsnit af alle andre husstande (' . count($andre) . ')'] + array_combine(array_map('strval', $andre), array_map($husNavn, $andre)) as $sv => $sn): ?>
-        <a class="valg<?= $sValg === (string)$sv ? ' on' : '' ?>" href="?side=energilog<?= $sv !== '' ? '&amp;sammen=' . h((string)$sv) : '' ?>"<?= $sValg === (string)$sv ? ' aria-current="true"' : '' ?>><?= h($sn) ?></a>
+        <a class="valg<?= $sValg === (string)$sv ? ' on' : '' ?>" href="<?= h($elUrl($dato, (string)$sv)) ?>"<?= $sValg === (string)$sv ? ' aria-current="true"' : '' ?>><?= h($sn) ?></a>
       <?php endforeach; ?>
     </nav>
     <?php endif; ?>
@@ -994,6 +1017,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     <p class="hint el-forkl">Procent i parentes: dit tal i forhold til <?= h($samNavn) ?> (grøn = lavere end dem, rød = højere).</p>
     <div class="el-head"><span></span><span><?= viser_anden() || delt() ? h($husNavn(nummer())) : 'Dig' ?></span><span><?= h(ucfirst($samNavn)) ?></span></div>
     <?php endif; ?>
+    <?php if ($elDag === null): ?>
     <div class="el-box<?= $sValg !== '' ? ' sam' : '' ?>">
       <div class="el-row">
         <span>Forbrug nu<?php if ($el['effekt']): ?><small><?= h($el['effekt']['name']) ?> (<?= (int)$el['effekt']['id'] ?>)</small><?php endif; ?></span>
@@ -1003,8 +1027,13 @@ if (del_noegle() !== null) { ob_start('del_links'); }
         <?php endif; ?>
       </div>
     </div>
+    <?php endif; ?>
     <?php foreach ($el['rows'] as $r):
-        $suffix = ['I dag' => 'i dag', 'Denne uge' => 'denne uge', 'Denne måned' => 'denne måned', 'I år' => 'i år', 'I alt' => 'i alt'][$r['label']];
+        $suffix = $elDag === null
+            ? ['I dag' => 'i dag', 'Denne uge' => 'denne uge', 'Denne måned' => 'denne måned', 'I år' => 'i år', 'I alt' => 'i alt'][$r['label']]
+            : ['I dag' => $dTxt, 'Denne uge' => 'uge ' . (int)date('W', $elDag) . ' til og med ' . $dTxt,
+               'Denne måned' => 'i ' . ['januar','februar','marts','april','maj','juni','juli','august','september','oktober','november','december'][(int)date('n', $elDag) - 1] . ' til og med ' . $dTxt,
+               'I år' => 'i ' . date('Y', $elDag) . ' til og med ' . $dTxt, 'I alt' => 'i alt til og med ' . $dTxt][$r['label']];
         $sr = $sValg !== '' ? ($sam[$r['label']] ?? null) : null;
         // Den andens tal vises, når den er målt hele perioden; procenten kun når dine tal også er hele
         $sOk = $sr && $sr['n'] && $r['label'] !== 'I alt';

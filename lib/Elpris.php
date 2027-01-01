@@ -1374,27 +1374,35 @@ function current_power(array $points): ?array
  * før periodens start. Er der ikke målt før periodens start, markeres det med 'fra_start': for en ny
  * pumpe regnes fra tællerens start (som appen), ellers tælles kun det målte.
  */
-function energilog(array $points): array
+function energilog(array $points, ?int $dag = null): array
 {
+    // $dag: midnat for en tidligere dag. Perioderne regnes så frem til slutningen af den dag
+    // (dagen, ugen/måneden/året til og med dagen, i alt til og med dagen).
+    $iDag = strtotime('today');
+    if ($dag !== null && $dag >= $iDag) {
+        $dag = null;
+    }
+    $ref = $dag ?? $iDag;
+    $slut = $dag !== null ? $dag + 86400 : time();
     $use  = consumption_ids($points);
     $prod = production_ids($points);
     $totU = counter_total($use, $points);
     $totP = counter_total($prod, $points);
     $first = counter_first(array_merge($use, $prod));
     $periods = [
-        'I dag'       => strtotime('today'),
-        'Denne uge'   => strtotime('monday this week'),
-        'Denne måned' => strtotime(date('Y-m-01')),
-        'I år'        => strtotime(date('Y-01-01')),
+        'I dag'       => $ref,
+        'Denne uge'   => strtotime('monday this week', $ref),
+        'Denne måned' => strtotime(date('Y-m-01', $ref)),
+        'I år'        => strtotime(date('Y-01-01', $ref)),
         'I alt'       => null,
     ];
-    $now  = time();
+    $now  = $slut;
     $hasU = $use || hourly_log_ids($points, 'use');
     $hasP = $prod || hourly_log_ids($points, 'prod');
     $sumUse  = fn(int $from) => $hasU ? array_sum(energy_hourly('use', $points, $from, $now)) : null;
     $sumProd = fn(int $from) => $hasP ? array_sum(energy_hourly('prod', $points, $from, $now)) : null;
     // COP opdelt på varme (gulv) og varmtvand: energien hentes én gang fra den tidligste periode og summeres pr. periode
-    $opdFra = $first ?? strtotime(date('Y-01-01'));
+    $opdFra = $first ?? strtotime(date('Y-01-01', $ref));
     $opdFra = max($opdFra, $now - 400 * 86400);
     $opdelt = energi_opdelt($points, $opdFra, $now);
     $delCop = function (?int $start) use ($opdelt, $opdFra): array {
@@ -1433,7 +1441,7 @@ function energilog(array $points): array
         $kr = null;
         if (($start ?? $first) !== null && $hasU) {
             try {
-                foreach (hourly_cost($use, $points, $start ?? $first, time() + 3600) as $r) {
+                foreach (hourly_cost($use, $points, $start ?? $first, $dag !== null ? $slut : time() + 3600) as $r) {
                     if ($r['kr'] !== null) {
                         $kr = ($kr ?? 0.0) + $r['kr'];
                     }
@@ -1452,7 +1460,8 @@ function energilog(array $points): array
             'fra_start' => $fromStart && $start !== null,
         ];
     }
-    return ['rows' => $rows, 'first' => $first, 'ny_pumpe' => $nyPumpe, 'use' => $use, 'prod' => $prod, 'effekt' => current_power($points),
+    return ['rows' => $rows, 'first' => $first, 'ny_pumpe' => $nyPumpe, 'use' => $use, 'prod' => $prod, 'dag' => $dag,
+        'effekt' => $dag === null ? current_power($points) : null,
         'log_use' => hourly_log_ids($points, 'use'), 'log_prod' => hourly_log_ids($points, 'prod')];
 }
 
@@ -1997,16 +2006,17 @@ function history_compare(array $days, string $dato, int $antal = 10): array
 // husstande() ligger i bootstrap.php (bruges også til valg af husstand).
 
 /** energilog() for et andet nummer; det aktive nummer gendannes bagefter. */
-function energilog_for(int $nr): array
+function energilog_for(int $nr, ?int $dag = null): array
 {
     static $cache = [];
-    if (isset($cache[$nr])) {
-        return $cache[$nr];
+    $k = $nr . ':' . ($dag ?? '');
+    if (isset($cache[$k])) {
+        return $cache[$k];
     }
     $gammel = Nummer::get();
     try {
         Nummer::set($nr);
-        return $cache[$nr] = energilog(load_points());
+        return $cache[$k] = energilog(load_points(), $dag);
     } finally {
         Nummer::set($gammel);
     }
@@ -2017,7 +2027,7 @@ function energilog_for(int $nr): array
  * Returnerer [label => ['forbrug', 'produktion', 'cop', 'kr', 'n', 'ufuld']] – n = antal husstande i tallet,
  * ufuld = antal af dem, der ikke er målt hele perioden.
  */
-function energilog_sammenlign(string $valg, int $egen): array
+function energilog_sammenlign(string $valg, int $egen, ?int $dag = null): array
 {
     $numre = $valg === 'gns'
         ? array_values(array_filter(husstande(), fn($n) => $n !== $egen))
@@ -2025,7 +2035,7 @@ function energilog_sammenlign(string $valg, int $egen): array
     $sum = [];
     $effekt = [];
     foreach ($numre as $nr) {
-        $el = energilog_for($nr);
+        $el = energilog_for($nr, $dag);
         if ($el['effekt'] !== null) {
             $effekt[] = (float)$el['effekt']['kw'];
         }
