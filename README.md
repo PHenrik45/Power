@@ -78,7 +78,7 @@ under **Indstillinger** og gælder kun for det nummer. Tomme felter = find autom
 ## Data
 
 - `vp_points` – seneste værdi af hvert parameter
-- `vp_readings` – rå målinger (slettes efter `raa_dage`, standard 35)
+- `vp_readings` – rå målinger (slettes efter `raa_dage`, standard 180)
 - `vp_hourly` – timegennemsnit/min/max, gemmes permanent (bruges til 30 dage/1 år)
 - `vp_alarms` – alarmer; nye alarmer mailes til adressen under Indstillinger (ejeren: også `mail.til`, hvis `mail.aktiv`)
 - Alle tabeller har kolonnen `nummer`. Fælles cache (tariffer) ligger på nummer 0.
