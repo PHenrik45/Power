@@ -657,36 +657,60 @@
       });
     }
 
-    // Kortet øverst følger grafen: i dag (time) = elpris lige nu; en anden dag = tal for hele den dag
-    var prisTitel = document.getElementById('pris-titel'), prisLive = document.getElementById('pris-live'), prisDag = document.getElementById('pris-dag');
+    // Kortet øverst følger grafens dag: i dag = som før (pris nu osv.); en anden dag = samme fliser med den dags tal
+    var prisTitel = document.getElementById('pris-titel'), idagTal = {}, vistDag = 'idag';
+    function txt(id, t) { var el = document.getElementById(id); if (el) el.textContent = t; }
+    var orig = {};
+    ['pris-nu', 'pris-nu-label', 'billigst', 'billigst-label', 'sum-today-kwh-label', 'sum-today-kr-label', 'sum-month-kr-label'].forEach(function (id) {
+      var el = document.getElementById(id); if (el) orig[id] = el.textContent;
+    });
+    function maanedOffset(ts) {
+      var d = new Date(ts * 1000), n0 = new Date();
+      return (d.getFullYear() * 12 + d.getMonth()) - (n0.getFullYear() * 12 + n0.getMonth());
+    }
     function visDag(j) {
-      if (!prisTitel || !prisLive || !prisDag) return;
+      if (!prisTitel) return;
       var dag = gran === 'hour' && offset !== 0;
-      prisLive.hidden = dag;
-      prisDag.hidden = !dag;
-      prisTitel.textContent = dag ? 'Elpris ' + j.label : 'Elpris lige nu';
-      if (!dag) return;
+      var noegle = dag ? 'd' + offset : 'idag';
+      if (noegle === vistDag) return;
+      vistDag = noegle;
+      var forkl = document.getElementById('pris-nu-forkl');
+      if (forkl) forkl.hidden = dag;
+      if (!dag) {
+        prisTitel.textContent = 'Elpris lige nu';
+        Object.keys(orig).forEach(function (id) { txt(id, orig[id]); });
+        Object.keys(idagTal).forEach(function (id) { txt(id, idagTal[id]); });
+        return;
+      }
+      prisTitel.textContent = 'Elpris ' + j.label;
       var med = j.rows.filter(function (r) { return r.snitpris !== null && r.snitpris !== undefined; });
       var snit = med.length ? med.reduce(function (s, r) { return s + r.snitpris; }, 0) / med.length : null;
-      var lav = null, hoj = null;
-      med.forEach(function (r) {
-        if (!lav || r.snitpris < lav.snitpris) lav = r;
-        if (!hoj || r.snitpris > hoj.snitpris) hoj = r;
-      });
+      var lav = null;
+      med.forEach(function (r) { if (!lav || r.snitpris < lav.snitpris) lav = r; });
       var time = function (r) { var h = parseInt(r.label, 10); return isNaN(h) ? r.label : ('0' + h).slice(-2) + '–' + ('0' + ((h + 1) % 24)).slice(-2); };
-      tile('dag-snit', snit === null ? '–' : n(snit) + ' kr/kWh');
-      tile('dag-min', lav ? time(lav) + ' · ' + n(lav.snitpris) + ' kr' : '–');
-      tile('dag-max', hoj ? time(hoj) + ' · ' + n(hoj.snitpris) + ' kr' : '–');
-      tile('dag-kwh', n(j.sum.kwh) + ' kWh');
-      tile('dag-kr', n(j.sum.kr) + ' kr');
-      tile('dag-krkwh', j.sum.kr_kwh ? n(j.sum.kr_kwh, nf3) + ' kr/kWh' : '–');
-      if (document.getElementById('dag-kwh-min')) {
-        var mitOffset = offset;
+      txt('pris-nu-label', 'Gns. pris ' + j.label + ' (inkl. moms, afgifter og tariffer)');
+      txt('pris-nu', snit === null ? '–' : n(snit) + ' kr/kWh');
+      txt('billigst-label', 'Billigste time ' + j.label);
+      txt('billigst', lav ? time(lav) + ' · ' + n(lav.snitpris) + ' kr' : '–');
+      txt('sum-today-kwh-label', 'Forbrug ' + j.label);
+      txt('sum-today-kr-label', 'Pris ' + j.label);
+      tile('sum-today-kwh', n(j.sum.kwh) + ' kWh');
+      tile('sum-today-kr', n(j.sum.kr) + ' kr');
+      var mo = maanedOffset(j.from), mit = noegle;
+      fetch('api.php?mode=cost&gran=day&offset=' + mo, { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (m) {
+        if (vistDag !== mit) return;
+        txt('sum-month-kr-label', 'Pris ' + m.label);
+        tile('sum-month-kr', n(m.sum.kr) + ' kr');
+      });
+      if (document.getElementById('sum-today-kwh-min')) {
         fetch('api.php?mode=cost&gran=hour&offset=' + offset + '&egen=1', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (m) {
-          if (mitOffset !== offset || gran !== 'hour') return;
-          mine('dag-kwh', n(m.sum.kwh) + ' kWh');
-          mine('dag-kr', n(m.sum.kr) + ' kr');
-          mine('dag-krkwh', m.sum.kr_kwh ? n(m.sum.kr_kwh, nf3) + ' kr/kWh' : '–');
+          if (vistDag !== mit) return;
+          mine('sum-today-kwh', n(m.sum.kwh) + ' kWh');
+          mine('sum-today-kr', n(m.sum.kr) + ' kr');
+        });
+        fetch('api.php?mode=cost&gran=day&offset=' + mo + '&egen=1', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (m) {
+          if (vistDag !== mit) return;
+          mine('sum-month-kr', n(m.sum.kr) + ' kr');
         });
       }
     }
@@ -703,22 +727,24 @@
 
     // Nøgletal i toppen: i dag og denne måned
     function tile(id, text) { var el = document.getElementById(id); if (el) el.textContent = text; }
+    function idag(id, text) { idagTal[id] = text; if (vistDag === 'idag') tile(id, text); }
+    function idagMin(id, text) { var el = document.getElementById(id + '-min'); if (!el) return; idagTal[id + '-min'] = el.dataset.etiket + ': ' + text; if (vistDag === 'idag') el.textContent = idagTal[id + '-min']; }
     fetch('api.php?mode=cost&gran=hour&offset=0').then(function (r) { return r.json(); }).then(function (j) {
-      tile('sum-today-kwh', n(j.sum.kwh) + ' kWh');
-      tile('sum-today-kr', n(j.sum.kr) + ' kr');
+      idag('sum-today-kwh', n(j.sum.kwh) + ' kWh');
+      idag('sum-today-kr', n(j.sum.kr) + ' kr');
     });
     fetch('api.php?mode=cost&gran=day&offset=0').then(function (r) { return r.json(); }).then(function (j) {
-      tile('sum-month-kr', n(j.sum.kr) + ' kr');
+      idag('sum-month-kr', n(j.sum.kr) + ' kr');
     });
     // Egne tal til sammenligning, når en anden husstand vises
     function mine(id, text) { var el = document.getElementById(id + '-min'); if (el) el.textContent = el.dataset.etiket + ': ' + text; }
     if (document.getElementById('sum-today-kwh-min')) {
       fetch('api.php?mode=cost&gran=hour&offset=0&egen=1').then(function (r) { return r.json(); }).then(function (j) {
-        mine('sum-today-kwh', n(j.sum.kwh) + ' kWh');
-        mine('sum-today-kr', n(j.sum.kr) + ' kr');
+        idagMin('sum-today-kwh', n(j.sum.kwh) + ' kWh');
+        idagMin('sum-today-kr', n(j.sum.kr) + ' kr');
       });
       fetch('api.php?mode=cost&gran=day&offset=0&egen=1').then(function (r) { return r.json(); }).then(function (j) {
-        mine('sum-month-kr', n(j.sum.kr) + ' kr');
+        idagMin('sum-month-kr', n(j.sum.kr) + ' kr');
       });
     }
 
