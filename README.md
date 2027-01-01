@@ -9,6 +9,7 @@ temperaturer, energi/effekt, drift & alarmer og ventilation med grafer.
 |---|---|
 | `index.php` | Dashboard (oversigt, temperaturer, ventilation, energilog, varmekreds, elpris, alle parametre, indstillinger) |
 | `api.php` | JSON til graferne |
+| `dashboard.php` | Fliser til det fælles dashboard (`Web/admin/dashboard.php`): nøgletal, elpris i dag og alarmer. Kræver adgang; viser brugerens eget nummer |
 | `collect.php` | Henter data fra myUplink → databasen for alle forbundne numre (kun cron, 404 via web) |
 | `myuplink.php` | Forbinder et nummer med brugerens egen myUplink-konto (OAuth) |
 | `lib/` | Fælles kode (DB, adgang, myUplink-klient) – giver 404 ved direkte kald |
