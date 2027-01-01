@@ -1219,7 +1219,17 @@ if (del_noegle() !== null) { ob_start('del_links'); }
 ?>
 
   <section class="card">
-    <h2>Elpris lige nu</h2>
+    <h2 id="pris-titel">Elpris lige nu</h2>
+    <?php $minDiv = fn(string $id) => sammenlign_egen() ? '<div class="sub mine" id="' . $id . '-min" data-etiket="' . h(min_etiket()) . '">' . h(min_etiket()) . ': –</div>' : ''; ?>
+    <div class="tiles" id="pris-dag" hidden>
+      <div class="tile"><div class="label">Gns. elpris (inkl. alt)</div><div class="value" id="dag-snit">–</div></div>
+      <div class="tile"><div class="label">Billigste time</div><div class="value" id="dag-min">–</div></div>
+      <div class="tile"><div class="label">Dyreste time</div><div class="value" id="dag-max">–</div></div>
+      <div class="tile"><div class="label">Forbrug</div><div class="value" id="dag-kwh">–</div><?= $minDiv('dag-kwh') ?></div>
+      <div class="tile"><div class="label">Pris</div><div class="value" id="dag-kr">–</div><?= $minDiv('dag-kr') ?></div>
+      <div class="tile"><div class="label">Betalt kr/kWh</div><div class="value" id="dag-krkwh">–</div><?= $minDiv('dag-krkwh') ?></div>
+    </div>
+    <div id="pris-live">
     <div class="tiles">
       <div class="tile"><div class="label">Pris nu (inkl. moms, afgifter og tariffer)</div>
         <div class="value"><?= $nu ? $kr((float)$nu['total']) . ' kr/kWh' : '–' ?></div></div>
@@ -1239,6 +1249,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       plus <?= (int)round($es['moms'] * 100) ?> % moms.
     </p>
     <?php endif; ?>
+    </div>
   </section>
 
   <section class="card">

@@ -611,6 +611,7 @@
       document.getElementById('period-sum').textContent =
         'I alt: ' + n(j.sum.kwh) + ' kWh · ' + n(j.sum.kr) + ' kr' + (j.sum.kr_kwh ? ' · ' + n(j.sum.kr_kwh, nf3) + ' kr/kWh' : '');
 
+      visDag(j);
       var labels = j.rows.map(label);
       var cfg = {
         type: 'bar',
@@ -654,6 +655,40 @@
         });
         tb.appendChild(tr);
       });
+    }
+
+    // Kortet øverst følger grafen: i dag (time) = elpris lige nu; en anden dag = tal for hele den dag
+    var prisTitel = document.getElementById('pris-titel'), prisLive = document.getElementById('pris-live'), prisDag = document.getElementById('pris-dag');
+    function visDag(j) {
+      if (!prisTitel || !prisLive || !prisDag) return;
+      var dag = gran === 'hour' && offset !== 0;
+      prisLive.hidden = dag;
+      prisDag.hidden = !dag;
+      prisTitel.textContent = dag ? 'Elpris ' + j.label : 'Elpris lige nu';
+      if (!dag) return;
+      var med = j.rows.filter(function (r) { return r.snitpris !== null && r.snitpris !== undefined; });
+      var snit = med.length ? med.reduce(function (s, r) { return s + r.snitpris; }, 0) / med.length : null;
+      var lav = null, hoj = null;
+      med.forEach(function (r) {
+        if (!lav || r.snitpris < lav.snitpris) lav = r;
+        if (!hoj || r.snitpris > hoj.snitpris) hoj = r;
+      });
+      var time = function (r) { var h = parseInt(r.label, 10); return isNaN(h) ? r.label : ('0' + h).slice(-2) + '–' + ('0' + ((h + 1) % 24)).slice(-2); };
+      tile('dag-snit', snit === null ? '–' : n(snit) + ' kr/kWh');
+      tile('dag-min', lav ? time(lav) + ' · ' + n(lav.snitpris) + ' kr' : '–');
+      tile('dag-max', hoj ? time(hoj) + ' · ' + n(hoj.snitpris) + ' kr' : '–');
+      tile('dag-kwh', n(j.sum.kwh) + ' kWh');
+      tile('dag-kr', n(j.sum.kr) + ' kr');
+      tile('dag-krkwh', j.sum.kr_kwh ? n(j.sum.kr_kwh, nf3) + ' kr/kWh' : '–');
+      if (document.getElementById('dag-kwh-min')) {
+        var mitOffset = offset;
+        fetch('api.php?mode=cost&gran=hour&offset=' + offset + '&egen=1', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (m) {
+          if (mitOffset !== offset || gran !== 'hour') return;
+          mine('dag-kwh', n(m.sum.kwh) + ' kWh');
+          mine('dag-kr', n(m.sum.kr) + ' kr');
+          mine('dag-krkwh', m.sum.kr_kwh ? n(m.sum.kr_kwh, nf3) + ' kr/kWh' : '–');
+        });
+      }
     }
 
     document.querySelectorAll('[data-gran]').forEach(function (b) {
