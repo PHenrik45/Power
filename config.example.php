@@ -83,7 +83,7 @@ return [
     ],
 
     // Hvor mange dage rå målinger gemmes (timegennemsnit gemmes altid)
-    'raa_dage' => 35,
+    'raa_dage' => 180,
 
     // Valgfrit (kun ejer_nummer): bestem selv hvilke parametre der vises i hver sektion.
     // Find parameter-id'erne under "Alle parametre" på siden.

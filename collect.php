@@ -269,7 +269,7 @@ function collect_one(MyUplink $api, bool $fast, bool $forcePrices): string
 
     // --- Oprydning af rå data (højst én gang i døgnet) ---
     if ((int)meta_get('last_cleanup') < $now - 86400) {
-        $days = max(2, (int)(cfg('raa_dage') ?? 35));
+        $days = max(2, (int)(cfg('raa_dage') ?? 180));
         $pdo->prepare('DELETE FROM ' . t('Readings') . ' WHERE nummer = ? AND ts < ?')->execute([$nr, $now - $days * 86400]);
         meta_set('last_cleanup', (string)$now);
     }
