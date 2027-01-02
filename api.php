@@ -98,6 +98,39 @@ if (($_GET['mode'] ?? '') === 'csv') {
     exit;
 }
 
+// Benchmark mod gas: api.php?mode=gas&gran=day|week|month|year&offset=0&andel=alle|varme|vv · api.php?mode=gaspris&range=90d|1y|alle
+if (in_array($_GET['mode'] ?? '', ['gas', 'gaspris'], true)) {
+    require __DIR__ . '/lib/Elpris.php';
+    require __DIR__ . '/lib/Gas.php';
+    try {
+        if ($_GET['mode'] === 'gaspris') {
+            $r = (string)($_GET['range'] ?? '1y');
+            $fra = $r === '90d' ? strtotime('today -90 day') : ($r === 'alle' ? strtotime('2022-10-01') : strtotime('today -1 year'));
+            $gp = gas_dagspriser($fra, strtotime('tomorrow +1 day'));
+            echo json_encode(['indstillinger' => gas_settings(), 'kwh_m3' => GAS_KWH_M3,
+                'data' => array_map(fn($d, $v) => [strtotime($d) * 1000, round($v['neutral'], 4), round($v['total'], 4)], array_keys($gp), $gp)]);
+        } else {
+            $gran = in_array($_GET['gran'] ?? '', ['day', 'week', 'month', 'year'], true) ? $_GET['gran'] : 'day';
+            $offset = max(-100, min(0, (int)($_GET['offset'] ?? 0)));
+            $del = in_array($_GET['andel'] ?? '', ['varme', 'vv'], true) ? $_GET['andel'] : 'alle';
+            [$from, $to, $label] = period_range($gran === 'day' ? 'day' : ($gran === 'week' ? 'week' : ($gran === 'month' ? 'month' : 'year')), $offset);
+            $rows = gas_benchmark(load_points(), $gran, $from, $to, $del);
+            $sum = [];
+            foreach (['prod', 'el', 'elkr', 'gas', 'gas_m3', 'gaskr', 'spar'] as $k) {
+                $sum[$k] = round(array_sum(array_column($rows, $k)), 2);
+            }
+            $sum['el_kr_varme'] = $sum['prod'] > 0.05 ? round($sum['elkr'] / $sum['prod'], 3) : null;
+            $sum['gas_kr_varme'] = $sum['prod'] > 0.05 ? round($sum['gaskr'] / $sum['prod'], 3) : null;
+            echo json_encode(['gran' => $gran, 'offset' => $offset, 'label' => $label, 'del' => $del, 'rows' => $rows, 'sum' => $sum], JSON_UNESCAPED_UNICODE);
+        }
+    } catch (Throwable $e) {
+        http_response_code(500);
+        error_log('api.php gas: ' . $e->getMessage());
+        echo json_encode(['error' => 'Databasefejl']);
+    }
+    exit;
+}
+
 // Tegningen af varmepumpen på et tidspunkt (forsiden): api.php?mode=tegning&t=UNIX (t=0: live)
 if (($_GET['mode'] ?? '') === 'tegning') {
     require __DIR__ . '/lib/Elpris.php';

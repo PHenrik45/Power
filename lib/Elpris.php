@@ -166,6 +166,58 @@ final class Elpris
         return null;
     }
 
+    /**
+     * Daglig neutral gaspris (kr/kWh, ekskl. afgifter, distribution og moms) fra Energinet for dagene [from, to):
+     * [Y-m-d => kr/kWh]. Gemmes pr. måned i Meta (nummer 0); den aktuelle måned hentes igen efter 3 timer.
+     */
+    public static function gasDage(int $from, int $to): array
+    {
+        $ud = [];
+        $mangler = [];
+        $nuMd = date('Y-m');
+        for ($m = strtotime(date('Y-m-01', $from)); $m < $to; $m = strtotime('+1 month', $m)) {
+            $md = date('Y-m', $m);
+            $c = json_decode((string)meta_get('gas:' . $md, 0), true);
+            $gammel = !is_array($c) || ($md >= $nuMd && (int)($c['_t'] ?? 0) < time() - 3 * 3600)
+                || ($md === date('Y-m', strtotime('-1 month')) && (int)($c['_t'] ?? 0) < strtotime(date('Y-m-01')) + 3 * 86400);
+            if ($gammel) {
+                $mangler[] = $m;
+            } else {
+                unset($c['_t']);
+                $ud += $c;
+            }
+        }
+        if ($mangler) {
+            try {
+                $start = date('Y-m-d', min($mangler));
+                $slut  = date('Y-m-d', strtotime('+1 month', max($mangler)));
+                $rec = (new self())->get('GasDailyBalancingPrice', [
+                    'start' => $start, 'end' => $slut, 'columns' => 'GasDay,NeutralGasPriceDKK_kWh', 'sort' => 'GasDay asc', 'limit' => 0,
+                ]);
+                $pr = [];
+                foreach ($rec as $r) {
+                    if (isset($r['NeutralGasPriceDKK_kWh'])) {
+                        $d = substr((string)$r['GasDay'], 0, 10);
+                        $pr[substr($d, 0, 7)][$d] = (float)$r['NeutralGasPriceDKK_kWh'];
+                    }
+                }
+                foreach ($mangler as $m) {
+                    $md = date('Y-m', $m);
+                    $v = $pr[$md] ?? [];
+                    meta_set('gas:' . $md, json_encode($v + ['_t' => time()]), 0);
+                    $ud += $v;
+                }
+            } catch (Throwable $e) {
+                error_log('gaspris: ' . $e->getMessage());
+            }
+        }
+        $fra = date('Y-m-d', $from);
+        $til = date('Y-m-d', $to);
+        $ud = array_filter($ud, fn($d) => $d >= $fra && $d < $til, ARRAY_FILTER_USE_KEY);
+        ksort($ud);
+        return $ud;
+    }
+
     private function get(string $dataset, array $params): array
     {
         $url = self::API . $dataset . '?' . http_build_query($params);
@@ -314,6 +366,8 @@ function period_of(int $h, string $gran): array
         case 'month':
             $start = strtotime(date('Y-m-01', $h));
             return [date('Y-m', $h), $start, $mdr[(int)date('n', $h) - 1] . ' ' . date('y', $h)];
+        case 'year':
+            return [date('Y', $h), strtotime(date('Y-01-01', $h)), date('Y', $h)];
         default:
             return [(string)$h, $h, date('H', $h) . ':00'];
     }
@@ -339,6 +393,10 @@ function period_range(string $gran, int $offset): array
             $to   = strtotime('monday next week') + $offset * 13 * 7 * 86400;
             $from = $to - 13 * 7 * 86400;
             return [$from, $to, 'uge ' . (int)date('W', $from) . '–' . (int)date('W', $to - 1) . ' ' . date('Y', $to - 1)];
+        case 'year':
+            $from = strtotime((date('Y') - 4 + 5 * $offset) . '-01-01');
+            $to   = strtotime('+5 year', $from);
+            return [$from, $to, date('Y', $from) . ' – ' . date('Y', $to - 1)];
         default:
             $from = strtotime(date('Y-m-01') . ' -11 month ' . ($offset * 12) . ' month');
             $to   = strtotime('+12 month', $from);
