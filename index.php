@@ -1439,7 +1439,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       </div>
       <?php endforeach; ?>
     </div>
-    <div class="kf-chart" id="kf-chart" hidden>
+    <div class="kf-chart" id="kf-chart" hidden<?= sammenlign_egen() ? ' data-min-etiket="' . h(min_etiket()) . '"' : '' ?>>
       <div class="row">
         <h3 id="kf-chart-title"></h3>
         <span class="ranges kf-ranges" role="group" aria-label="Periode for nøgletalsgraf">
