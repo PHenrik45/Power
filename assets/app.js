@@ -397,14 +397,24 @@
     return;
   }
 
-  function load(canvas, range, idsOverride) {
+  function load(canvas, range, idsOverride, minEtiket) {
     var ids = idsOverride || canvas.dataset.ids;
     var daily = canvas.dataset.mode === 'daily';
     if (daily && range === '24h') range = '7d';
     var url = 'api.php?ids=' + encodeURIComponent(ids) + '&range=' + range + (daily ? '&mode=daily' : '');
+    var hent = function (u) { return fetch(u, { credentials: 'same-origin' }).then(function (r) { return r.json(); }); };
 
-    return fetch(url, { credentials: 'same-origin' })
-      .then(function (r) { return r.json(); })
+    // Med minEtiket: hent også brugerens egne værdier for samme parameter og vis dem stiplet
+    return Promise.all([hent(url), minEtiket ? hent(url + '&egen=1').catch(function () { return null; }) : null])
+      .then(function (res) {
+        var json = res[0];
+        if (res[1] && res[1].series) {
+          json.series = (json.series || []).concat(res[1].series.map(function (s) {
+            return Object.assign({}, s, { name: minEtiket + ': ' + s.name, egen: true });
+          }));
+        }
+        return json;
+      })
       .then(function (json) {
         var units = [], enums = [];
         var datasets = (json.series || []).map(function (s, i) {
@@ -416,7 +426,9 @@
             if (units.indexOf(s.unit) === -1) units.push(s.unit);
             axis = units.indexOf(s.unit) === 0 ? 'y' : 'y' + units.indexOf(s.unit);
           }
-          var color = palette[i % palette.length];
+          // Egne værdier: samme farve som husstandens kurve, men stiplet
+          var nAndre = json.series.filter(function (x) { return !x.egen; }).length;
+          var color = s.egen && nAndre === 1 ? '#e8743b' : palette[(s.egen ? i - nAndre : i) % palette.length];
           return {
             label: s.name + (s.unit && !s.enum ? ' (' + s.unit + ')' : ''),
             pid: String(s.id),
@@ -426,6 +438,7 @@
             borderColor: color,
             backgroundColor: daily ? color : color + '22',
             borderWidth: 2,
+            borderDash: s.egen ? [5, 4] : undefined,
             pointRadius: 0,
             tension: s.stepped ? 0 : 0.25,
             stepped: s.stepped ? true : false,
@@ -765,8 +778,11 @@
           data: {
             labels: j.labels,
             datasets: j.series.map(function (s, i) {
+              var base = s.egen ? s.name.replace(/^.*?: /, '') : s.name;
+              var c = colors[base] || palette[i % palette.length];
+              // Egne tal (når en anden husstand vises): samme farve, lysere og med kant
               return { label: s.name + (j.unit ? ' (' + j.unit + ')' : ''), data: s.data,
-                backgroundColor: colors[s.name] || palette[i % palette.length] };
+                backgroundColor: s.egen ? c + '55' : c, borderColor: c, borderWidth: s.egen ? 1.5 : 0 };
             }),
           },
           options: {
@@ -1070,7 +1086,7 @@
     function show() {
       if (!open) return;
       canvas.parentNode.removeAttribute('data-error');
-      if (open.dataset.chart === 'line') load(canvas, range, open.dataset.key.slice(2));
+      if (open.dataset.chart === 'line') load(canvas, range, open.dataset.key.slice(2), box.dataset.minEtiket || null);
       else bars(open);
     }
 

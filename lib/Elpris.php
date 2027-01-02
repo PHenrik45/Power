@@ -1074,8 +1074,34 @@ function keyfig_chart(array $points, string $key, string $range): array
         'range'  => $range,
         'unit'   => $unit,
         'labels' => array_values(array_map(fn($r) => $r['label'], $labels)),
+        'keys'   => array_map('strval', array_keys($labels)),
         'series' => $out,
     ];
+}
+
+/** Lægger serierne fra $b (fx brugerens egne tal) ind i $a på en fælles akse; navnene får $prefiks. */
+function keyfig_merge(array $a, array $b, string $prefiks): array
+{
+    if (isset($a['error']) || isset($b['error']) || empty($b['series'])) {
+        return $a;
+    }
+    $lab = [];
+    foreach ([$a, $b] as $c) {
+        foreach ($c['keys'] as $i => $k) {
+            $lab[$k] ??= $c['labels'][$i];
+        }
+    }
+    ksort($lab);
+    $keys = array_map('strval', array_keys($lab));
+    $map = function (array $c) use ($keys): array {
+        $pos = array_flip($c['keys']);
+        return array_map(fn($s) => ['name' => $s['name'],
+            'data' => array_map(fn($k) => isset($pos[$k]) ? $s['data'][$pos[$k]] : null, $keys)], $c['series']);
+    };
+    $a['series'] = array_merge($map($a), array_map(fn($s) => ['name' => $prefiks . ': ' . $s['name'], 'data' => $s['data'], 'egen' => true], $map($b)));
+    $a['labels'] = array_values($lab);
+    $a['keys'] = $keys;
+    return $a;
 }
 
 /* ---------------------------------------------------------------------------
