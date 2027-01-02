@@ -715,6 +715,8 @@ function addition_kwh(array $points, int $seconds): ?array
 const KEYFIG_COMPUTED = [
     'tilskud' => 'Eltilskud seneste time / døgn',
     'cop'     => 'COP seneste døgn',
+    'cop_varme' => 'COP gulv seneste døgn',
+    'cop_vv'    => 'COP varmtvand seneste døgn',
     'energi'  => 'Forbrug / produktion seneste døgn',
     'pris'    => 'Pris for el seneste døgn',
     'afrimning' => 'Afrimninger seneste døgn',
@@ -828,6 +830,28 @@ function keyfig_tiles(array $points, array $selection): array
                     'label' => KEYFIG_COMPUTED[$key],
                     'value' => $use && $prod && $use[0] > 0.05 ? $nf($prod[0] / $use[0], 2) : '–',
                     'sub'   => 'produktion ÷ forbrug' . $cov($use),
+                    'title' => '',
+                ];
+                break;
+            case 'cop_varme':
+            case 'cop_vv':
+                $del = $key === 'cop_varme' ? 'varme' : 'vv';
+                $now = time();
+                $od = energi_opdelt($points, $now - $day, $now)[$del] ?? ['el' => [], 'prod' => []];
+                $e = $pr = 0.0;
+                foreach ($od['el'] as $h => $kwh) {
+                    if (isset($od['prod'][$h])) {
+                        $e += (float)$kwh;
+                        $pr += (float)$od['prod'][$h];
+                    }
+                }
+                $tiles[] = [
+                    'key'   => $item,
+                    'chart' => 'bar',
+                    'label' => KEYFIG_COMPUTED[$key],
+                    'value' => $e >= 0.05 ? $nf($pr / $e, 2) : '–',
+                    'sub'   => $od['el'] ? ($del === 'varme' ? 'varme til gulv' : 'varmtvand') . ': ' . $nf($pr) . ' kWh ÷ ' . $nf($e) . ' kWh el'
+                                         : 'ingen data seneste døgn',
                     'title' => '',
                 ];
                 break;
@@ -982,6 +1006,26 @@ function keyfig_chart(array $points, string $key, string $range): array
                 }
                 $series['COP'] = $cop;
             }
+            break;
+        case 'k:cop_varme':
+        case 'k:cop_vv':
+            $unit = '';
+            $od = energi_opdelt($points, $from, min($to, time()))[$key === 'k:cop_varme' ? 'varme' : 'vv'] ?? ['el' => [], 'prod' => []];
+            $el = $pr = [];
+            foreach ($od['el'] as $h => $kwh) {
+                if (isset($od['prod'][$h])) {
+                    $el[$h] = (float)$kwh;
+                    $pr[$h] = (float)$od['prod'][$h];
+                }
+            }
+            $ge = $group($el);
+            $cop = [];
+            foreach ($group($pr) as $k => $r) {
+                if (($ge[$k]['v'] ?? 0) >= 0.05) {
+                    $cop[$k] = ['start' => $r['start'], 'label' => $r['label'], 'v' => $r['v'] / $ge[$k]['v']];
+                }
+            }
+            $series[$key === 'k:cop_varme' ? 'COP gulv' : 'COP varmtvand'] = $cop;
             break;
         case 'k:internt':
             $iid = internal_addition_id($points);
