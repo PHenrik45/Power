@@ -7,8 +7,9 @@ require __DIR__ . '/lib/Gulvvarme.php';
 require __DIR__ . '/lib/Admin.php';
 require __DIR__ . '/lib/Eksport.php';
 require __DIR__ . '/lib/Tegning.php';
+require __DIR__ . '/lib/Gas.php';
 
-$side  = in_array($_GET['side'] ?? '', ['forside', 'energilog', 'alle', 'elpris', 'oversigt', 'historik', 'varmekreds', 'effektivitet', 'gulvvarme', 'indstillinger', 'temperaturer', 'ventilation'], true)
+$side  = in_array($_GET['side'] ?? '', ['forside', 'energilog', 'alle', 'elpris', 'gas', 'oversigt', 'historik', 'varmekreds', 'effektivitet', 'gulvvarme', 'indstillinger', 'temperaturer', 'ventilation'], true)
     || ($_GET['side'] ?? '') === 'administration' && er_admin() ? $_GET['side'] : 'forside';
 $error = null;
 $points = $members = $alarms = $history = [];
@@ -26,6 +27,12 @@ const INDSTILLING_FELTER = [
         'netselskab' => ['Netselskab', 'netselskab', ''],
         'tillaeg'    => ['Elleverandørens tillæg (kr/kWh ekskl. moms)', 'tal', 'Se elregningen'],
         'moms'       => ['Moms (0,25 = 25 %)', 'tal', ''],
+    ],
+    'Benchmark gas' => [
+        'gas_virkning'     => ['Gasfyrets virkningsgrad (0,92 = 92 %)', 'tal', 'Standard 0,92 – nyt kondenserende fyr ca. 0,90–0,96 af øvre brændværdi'],
+        'gas_afgift'       => ['Afgifter på gas (kr/kWh ekskl. moms)', 'tal', 'Energi-, CO2- og NOx-afgift. Standard 0,32 (se gasregningen; kr/m³ ÷ 11)'],
+        'gas_distribution' => ['Distribution, Evida (kr/kWh ekskl. moms)', 'tal', 'Standard 0,14'],
+        'gas_tillaeg'      => ['Gasleverandørens tillæg (kr/kWh ekskl. moms)', 'tal', 'Standard 0,02'],
     ],
     'Gulvvarme' => [
         'gulv_gul'  => ['Gul trekant ved afvigelse fra setpunkt (°C)', 'tal', 'Standard 1'],
@@ -331,6 +338,7 @@ if (del_noegle() !== null) { ob_start('del_links'); }
     <a href="?side=forside" class="<?= $side === 'forside' ? 'on' : '' ?>">Forside</a>
     <a href="?side=energilog" class="<?= $side === 'energilog' ? 'on' : '' ?>">Energilog</a>
     <a href="?side=elpris" class="<?= $side === 'elpris' ? 'on' : '' ?>">Elpris</a>
+    <a href="?side=gas" class="<?= $side === 'gas' ? 'on' : '' ?>">Benchmark gas</a>
     <a href="?side=oversigt" class="<?= $side === 'oversigt' ? 'on' : '' ?>">Nøgletal</a>
     <a href="?side=historik" class="<?= $side === 'historik' ? 'on' : '' ?>">Historik</a>
     <a href="?side=temperaturer" class="<?= $side === 'temperaturer' ? 'on' : '' ?>">Temperaturer</a>
@@ -1324,6 +1332,64 @@ if (del_noegle() !== null) { ob_start('del_links'); }
       </table>
     </details>
     <?php endif; ?>
+  </section>
+
+<?php elseif ($side === 'gas'):
+    $gs = gas_settings();
+    $kr3 = fn(float $v) => number_format($v, 3, ',', '.');
+?>
+  <section class="card gas">
+    <div class="row">
+      <h2>Gaspris pr. dag</h2>
+      <div class="ranges" role="group" aria-label="Periode" style="margin:0">
+        <button type="button" data-gasrange="90d">3 måneder</button>
+        <button type="button" data-gasrange="1y" class="on">1 år</button>
+        <button type="button" data-gasrange="alle">Alle</button>
+      </div>
+    </div>
+    <div class="chart"><canvas id="gaspris-chart"></canvas></div>
+    <p class="hint">Dagsprisen er Energinets neutrale gaspris (engros). Forbrugerprisen lægger afgifter <?= $kr3($gs['afgift']) ?>, distribution <?= $kr3($gs['distribution']) ?>
+      og tillæg <?= $kr3($gs['tillaeg']) ?> kr/kWh til og derefter <?= (int)round($gs['moms'] * 100) ?> % moms. 1 m³ naturgas ≈ <?= number_format(GAS_KWH_M3, 0) ?> kWh.
+      <?php if (!offentlig()): ?>Tallene kan rettes under <a href="?side=indstillinger">Indstillinger</a>.<?php endif; ?></p>
+  </section>
+
+  <section class="card gas">
+    <div class="row">
+      <h2>Varmepumpe mod gasfyr</h2>
+      <div class="ranges" role="group" aria-label="Opdeling" style="margin:0">
+        <button type="button" data-ggran="day" class="on">Dag</button>
+        <button type="button" data-ggran="week">Uge</button>
+        <button type="button" data-ggran="month">Måned</button>
+        <button type="button" data-ggran="year">År</button>
+      </div>
+    </div>
+    <div class="row periodnav">
+      <button type="button" id="gas-prev" aria-label="Forrige periode">‹</button>
+      <strong id="gas-label">…</strong>
+      <button type="button" id="gas-next" aria-label="Næste periode">›</button>
+      <span class="ranges" role="group" aria-label="Varme" style="margin:0 0 0 auto">
+        <button type="button" data-gdel="alle" class="on">Varme + varmtvand</button>
+        <button type="button" data-gdel="varme">Kun gulvvarme</button>
+        <button type="button" data-gdel="vv">Kun varmtvand</button>
+      </span>
+    </div>
+    <div class="tiles">
+      <div class="tile"><div class="label">Varme produceret</div><div class="value" id="gas-prod">–</div><div class="sub" id="gas-el">–</div></div>
+      <div class="tile"><div class="label">Pris for el (varmepumpe)</div><div class="value" id="gas-elkr">–</div><div class="sub" id="gas-elkrv">–</div></div>
+      <div class="tile"><div class="label">Samme varme med gas</div><div class="value" id="gas-gaskr">–</div><div class="sub" id="gas-gas">–</div></div>
+      <div class="tile"><div class="label">Sparet i forhold til gas</div><div class="value" id="gas-spar">–</div><div class="sub" id="gas-sparpct">–</div></div>
+    </div>
+    <div class="chart tall"><canvas id="gas-chart"></canvas></div>
+    <div class="tablewrap">
+      <table id="gas-table">
+        <thead><tr><th>Periode</th><th class="num">Varme kWh</th><th class="num">El kWh</th><th class="num">El kr</th><th class="num">Gas m³</th><th class="num">Gas kr</th><th class="num">Sparet kr</th><th class="num">El kr/kWh varme</th><th class="num">Gas kr/kWh varme</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="hint">For hver time: varmen varmepumpen har leveret ÷ gasfyrets virkningsgrad (<?= number_format($gs['virkning'] * 100, 0) ?> %) = den gas, et fyr skulle have brændt,
+      ganget med dagens gaspris inkl. afgifter, distribution, tillæg og moms. Holdes op mod prisen for den strøm, pumpen brugte i samme time (timepris inkl. alt).
+      Kun timer, hvor både varme, el og elpris er kendt, tælles med. Faste abonnementer (gas og el) er ikke med.
+      "Kun gulvvarme" og "Kun varmtvand" bygger på pumpens egen opdeling af energien.</p>
   </section>
 
 <?php elseif ($side === 'alle'):

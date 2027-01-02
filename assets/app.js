@@ -391,6 +391,10 @@
   }
 
   // --- Elpris-siden ---
+  if (document.getElementById('gas-chart')) {
+    initGas();
+    return;
+  }
   var costCanvas = document.getElementById('cost-chart');
   if (costCanvas) {
     initCost(costCanvas);
@@ -599,6 +603,128 @@
   initGulvvarme();
   // Genindlæs siden hvert 5. minut, så kort og alarmer også opdateres
   setTimeout(function () { location.reload(); }, 5 * 60 * 1000);
+
+  // --- Benchmark gas: dagspris for gas og varmepumpens elpris mod samme varme med gasfyr ---
+  function initGas() {
+    var nf = function (v, d) { return v === null || v === undefined ? '–' : v.toLocaleString('da-DK', { minimumFractionDigits: d, maximumFractionDigits: d }); };
+    var cEl = '#2a78d6', cGas = '#e8743b', cSpar = '#1ea672';
+    var prisChart = null, chart = null;
+    var gran = 'day', offset = 0, del = 'alle';
+    try { del = localStorage.getItem('vp-gas-del') || 'alle'; } catch (e) {}
+    function hent(u) { return fetch(u, { credentials: 'same-origin' }).then(function (r) { return r.json(); }); }
+    function txt(id, t) { var el = document.getElementById(id); if (el) el.textContent = t; }
+
+    function loadPris(range) {
+      var cv = document.getElementById('gaspris-chart');
+      hent('api.php?mode=gaspris&range=' + range).then(function (j) {
+        cv.parentNode.removeAttribute('data-error');
+        if (!j.data || !j.data.length) cv.parentNode.setAttribute('data-error', 'Ingen gaspriser hentet endnu');
+        var cfg = {
+          type: 'line',
+          data: { datasets: [
+            { label: 'Forbrugerpris inkl. alt (kr/kWh)', data: j.data.map(function (r) { return { x: r[0], y: r[2] }; }), borderColor: cGas, backgroundColor: cGas + '22', borderWidth: 2, pointRadius: 0, stepped: true, fill: false },
+            { label: 'Neutral gaspris, engros (kr/kWh)', data: j.data.map(function (r) { return { x: r[0], y: r[1] }; }), borderColor: '#7a7f87', borderDash: [4, 3], borderWidth: 1.5, pointRadius: 0, stepped: true },
+          ] },
+          options: {
+            responsive: true, maintainAspectRatio: false, animation: false,
+            interaction: { mode: 'index', intersect: false },
+            scales: {
+              x: { type: 'time', time: { unit: range === '90d' ? 'week' : 'month', displayFormats: { week: 'd/M', month: 'MMM yy' } }, grid: { display: false } },
+              y: { beginAtZero: true, title: { display: true, text: 'kr/kWh' } },
+            },
+            plugins: {
+              legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } },
+              tooltip: { callbacks: { label: function (c) {
+                return c.dataset.label.replace(/ \(.*\)$/, '') + ': ' + nf(c.parsed.y, 3) + ' kr/kWh (' + nf(c.parsed.y * j.kwh_m3, 2) + ' kr/m³)';
+              } } },
+            },
+          },
+        };
+        if (prisChart) prisChart.destroy();
+        prisChart = makeChart(cv, 'gaspris', cfg);
+      }).catch(function () { cv.parentNode.setAttribute('data-error', 'Kunne ikke hente gaspriser'); });
+    }
+
+    function load() {
+      var cv = document.getElementById('gas-chart');
+      hent('api.php?mode=gas&gran=' + gran + '&offset=' + offset + '&andel=' + del).then(function (j) {
+        if (j.error) throw new Error(j.error);
+        txt('gas-label', j.label);
+        document.getElementById('gas-next').disabled = offset >= 0;
+        var s = j.sum;
+        txt('gas-prod', nf(s.prod, 0) + ' kWh');
+        txt('gas-el', 'el brugt: ' + nf(s.el, 0) + ' kWh' + (s.el > 0 ? ' · COP ' + nf(s.prod / s.el, 2) : ''));
+        txt('gas-elkr', nf(s.elkr, 2) + ' kr');
+        txt('gas-elkrv', s.el_kr_varme === null ? '–' : nf(s.el_kr_varme, 3) + ' kr pr. kWh varme');
+        txt('gas-gaskr', nf(s.gaskr, 2) + ' kr');
+        txt('gas-gas', nf(s.gas_m3, 1) + ' m³ gas' + (s.gas_kr_varme === null ? '' : ' · ' + nf(s.gas_kr_varme, 3) + ' kr pr. kWh varme'));
+        txt('gas-spar', nf(s.spar, 2) + ' kr');
+        txt('gas-sparpct', s.gaskr > 0 ? nf(s.spar / s.gaskr * 100, 0) + ' % billigere end gas' : '–');
+        var el = document.getElementById('gas-spar');
+        if (el) el.className = 'value ' + (s.spar >= 0 ? 'ned' : 'op');
+
+        cv.parentNode.removeAttribute('data-error');
+        if (!j.rows.length) cv.parentNode.setAttribute('data-error', 'Ingen timer med både varme, el, elpris og gaspris i perioden');
+        var cfg = {
+          type: 'bar',
+          data: {
+            labels: j.rows.map(function (r) { return r.label; }),
+            datasets: [
+              { type: 'bar', label: 'El til varmepumpen (kr)', data: j.rows.map(function (r) { return r.elkr; }), backgroundColor: cEl, yAxisID: 'kr', order: 2 },
+              { type: 'bar', label: 'Samme varme med gas (kr)', data: j.rows.map(function (r) { return r.gaskr; }), backgroundColor: cGas, yAxisID: 'kr', order: 3 },
+              { type: 'line', label: 'Sparet (kr)', data: j.rows.map(function (r) { return r.spar; }), borderColor: cSpar, backgroundColor: cSpar, borderWidth: 2, pointRadius: 2, yAxisID: 'kr', order: 1, hidden: true },
+            ],
+          },
+          options: {
+            responsive: true, maintainAspectRatio: false, animation: false,
+            interaction: { mode: 'index', intersect: false },
+            scales: { x: { grid: { display: false } }, kr: { type: 'linear', axis: 'y', position: 'left', beginAtZero: true, title: { display: true, text: 'kr' } } },
+            plugins: {
+              legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } },
+              tooltip: { callbacks: { label: function (c) { return c.dataset.label.replace(/ \(kr\)$/, '') + ': ' + nf(c.parsed.y, 2) + ' kr'; } } },
+            },
+          },
+        };
+        if (chart) chart.destroy();
+        chart = makeChart(cv, 'gas:' + gran, cfg);
+
+        var tb = document.querySelector('#gas-table tbody');
+        tb.innerHTML = '';
+        j.rows.slice().reverse().forEach(function (r) {
+          var tr = document.createElement('tr');
+          [r.label, nf(r.prod, 1), nf(r.el, 1), nf(r.elkr, 2), nf(r.gas_m3, 2), nf(r.gaskr, 2), nf(r.spar, 2), nf(r.el_kr_varme, 3), nf(r.gas_kr_varme, 3)].forEach(function (v, k) {
+            var td = document.createElement('td');
+            td.textContent = v;
+            if (k) td.className = 'num';
+            tr.appendChild(td);
+          });
+          tb.appendChild(tr);
+        });
+      }).catch(function () { cv.parentNode.setAttribute('data-error', 'Kunne ikke hente data'); });
+    }
+
+    function knapper(attr, val) {
+      document.querySelectorAll('[' + attr + ']').forEach(function (x) { x.classList.toggle('on', x.getAttribute(attr) === val); });
+    }
+    document.querySelectorAll('[data-gasrange]').forEach(function (b) {
+      b.addEventListener('click', function () { knapper('data-gasrange', b.dataset.gasrange); loadPris(b.dataset.gasrange); });
+    });
+    document.querySelectorAll('[data-ggran]').forEach(function (b) {
+      b.addEventListener('click', function () { gran = b.dataset.ggran; offset = 0; knapper('data-ggran', gran); load(); });
+    });
+    document.querySelectorAll('[data-gdel]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        del = b.dataset.gdel; knapper('data-gdel', del);
+        try { localStorage.setItem('vp-gas-del', del); } catch (e) {}
+        load();
+      });
+    });
+    document.getElementById('gas-prev').addEventListener('click', function () { offset--; load(); });
+    document.getElementById('gas-next').addEventListener('click', function () { if (offset < 0) { offset++; load(); } });
+    knapper('data-gdel', del);
+    loadPris('1y');
+    load();
+  }
 
   function initCost(canvas) {
     var gran = 'hour', offset = 0, chart = null;
